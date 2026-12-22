@@ -40,9 +40,9 @@ else
 fi
 chown -R "$SERVICE_USER:$SERVICE_USER" "$APP_DIR" "$DATA_DIR"
 
-sudo -u "$SERVICE_USER" python3 -m venv "$APP_DIR/venv"
-sudo -u "$SERVICE_USER" "$APP_DIR/venv/bin/pip" install --upgrade pip
-sudo -u "$SERVICE_USER" "$APP_DIR/venv/bin/pip" install -r "$APP_DIR/requirements.txt"
+runuser -u "$SERVICE_USER" -- python3 -m venv "$APP_DIR/venv"
+runuser -u "$SERVICE_USER" -- "$APP_DIR/venv/bin/pip" install --upgrade pip
+runuser -u "$SERVICE_USER" -- "$APP_DIR/venv/bin/pip" install -r "$APP_DIR/requirements.txt"
 
 if [[ ! -f "$ETC_DIR/network-monitor.env" ]]; then
   SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
