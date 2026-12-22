@@ -387,6 +387,43 @@ def settings():
                            allowed=setting("telegram_allowed_users"))
 
 
+def update_metadata(key, value):
+    """Persistiert Update-Informationen unabhängig vom Flask-Request-Kontext."""
+    conn = sqlite3.connect(DB_PATH, timeout=15)
+    try:
+        conn.execute(
+            "INSERT INTO settings(key,value) VALUES(?,?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (key, value),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def read_update_metadata(key, default=""):
+    conn = sqlite3.connect(DB_PATH, timeout=15)
+    try:
+        row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return row[0] if row else default
+    finally:
+        conn.close()
+
+
+def github_main_commit():
+    result = subprocess.run(
+        ["git", "ls-remote", "https://github.com/dl1nux/network-monitor.git", "refs/heads/main"],
+        cwd=APP_DIR, capture_output=True, text=True, timeout=20, check=False,
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+    )
+    if result.returncode:
+        raise RuntimeError((result.stderr or "GitHub-Version konnte nicht abgefragt werden.").strip()[-1000:])
+    line = result.stdout.strip().splitlines()
+    if not line:
+        raise RuntimeError("GitHub hat keinen Commit für den Branch main geliefert.")
+    return line[0].split()[0]
+
+
 def run_update_command(args, timeout=300):
     result = subprocess.run(
         args, cwd=APP_DIR, capture_output=True, text=True, timeout=timeout,
@@ -437,6 +474,8 @@ def update_worker():
         update_status["message"] = "Python-Abhängigkeiten werden aktualisiert …"
         run_update_command([str(APP_DIR / "venv" / "bin" / "pip"), "install", "-r", str(APP_DIR / "requirements.txt")], timeout=300)
         run_update_command([str(APP_DIR / "venv" / "bin" / "python"), "-m", "py_compile", str(APP_DIR / "app.py")], timeout=60)
+        update_metadata("update_last_success_at", now())
+        update_metadata("update_last_success_commit", new_commit)
         update_status = {"state": "neustart", "message": "Aktualisierung erfolgreich. Die Anwendung wird mit der neuen Version neu gestartet …", "started_at": update_status["started_at"]}
         os.execv(sys.executable, [sys.executable, str(APP_DIR / "app.py")])
     except Exception as exc:
@@ -464,10 +503,31 @@ def update():
             flash("Eine Aktualisierung läuft bereits.", "error")
         return redirect(url_for("update"))
     try:
-        installed_commit = run_update_command(["git", "rev-parse", "--short", "HEAD"], timeout=10)
+        installed_full = run_update_command(["git", "rev-parse", "HEAD"], timeout=10)
+        installed_commit = installed_full[:7]
     except Exception:
+        installed_full = ""
         installed_commit = "unbekannt"
-    return render_template("update.html", status=update_status, installed_commit=installed_commit)
+    try:
+        available_full = github_main_commit()
+        available_commit = available_full[:7]
+        version_check_error = ""
+    except Exception as exc:
+        available_full = ""
+        available_commit = "nicht erreichbar"
+        version_check_error = str(exc)
+    if installed_full and available_full:
+        version_relation = "aktuell" if installed_full == available_full else "update"
+    else:
+        version_relation = "unbekannt"
+    last_success_at = read_update_metadata("update_last_success_at")
+    last_success_commit = read_update_metadata("update_last_success_commit")
+    return render_template(
+        "update.html", status=update_status, installed_commit=installed_commit,
+        available_commit=available_commit, version_relation=version_relation,
+        version_check_error=version_check_error, last_success_at=last_success_at,
+        last_success_commit=last_success_commit,
+    )
 
 
 @app.get("/backup/export")
