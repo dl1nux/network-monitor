@@ -421,7 +421,7 @@ def recover_last_update_metadata():
             timeout=10,
         )
         for line in log.splitlines():
-            selector, _, subject = line.partition("\\t")
+            selector, _, subject = line.partition("\t")
             if "merge FETCH_HEAD: Fast-forward" not in subject:
                 continue
             stamp = selector.rsplit("{", 1)[-1].rstrip("}")
