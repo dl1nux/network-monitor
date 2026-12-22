@@ -91,7 +91,7 @@ def logged_in(fn):
 
 
 def telegram_send(text, buttons=None):
-    token, chat = setting("telegram_token"), setting("telegram_chat_id")
+    token, chat = setting_from_worker("telegram_token"), setting_from_worker("telegram_chat_id")
     if not token or not chat:
         return None
     payload = {"chat_id": chat, "text": text, "disable_web_page_preview": True}
@@ -158,6 +158,7 @@ def monitor_tick():
             failures = 0 if ok else c["failures"] + 1
             status = "online" if ok else ("offline" if failures >= c["failure_threshold"] else "warning")
             incident = c["incident_since"]
+            previous_incident = incident
             if not ok and failures >= c["failure_threshold"] and not incident:
                 incident = now()
             if ok:
@@ -172,7 +173,7 @@ def monitor_tick():
                 conn.execute("INSERT INTO events(check_id,device_name,check_name,state,message,created_at) VALUES(?,?,?,?,?,?)",
                              (c["id"], c["device_name"], c["name"], "offline", message, now()))
             elif ok and previous == "offline":
-                text = f"✅ ENTWARNUNG\nStandort: {c['site_name']}\nGerät: {c['device_name']}\nPrüfung: {c['name']}\nWieder erreichbar.\nAusfall seit: {incident or 'unbekannt'}"
+                text = f"✅ ENTWARNUNG\nStandort: {c['site_name']}\nGerät: {c['device_name']}\nPrüfung: {c['name']}\nWieder erreichbar.\nAusfall seit: {previous_incident or 'unbekannt'}"
                 telegram_send(text)
                 conn.execute("INSERT INTO events(check_id,device_name,check_name,state,message,created_at) VALUES(?,?,?,?,?,?)",
                              (c["id"], c["device_name"], c["name"], "online", message, now()))
