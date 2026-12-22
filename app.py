@@ -332,6 +332,26 @@ def site_new():
     return render_template("site_form.html")
 
 
+@app.route("/sites/<int:site_id>/edit", methods=["GET", "POST"])
+@logged_in
+def site_edit(site_id):
+    site = db().execute("SELECT * FROM sites WHERE id=?", (site_id,)).fetchone()
+    if site is None:
+        flash("Standort nicht gefunden.", "error")
+        return redirect(url_for("index"))
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        if not name:
+            flash("Bitte einen Standortnamen eingeben.", "error")
+        else:
+            db().execute("UPDATE sites SET name=?, description=? WHERE id=?",
+                         (name, request.form.get("description", "").strip(), site_id))
+            db().commit()
+            flash("Standort wurde aktualisiert.", "success")
+            return redirect(url_for("index"))
+    return render_template("site_form.html", site=site, editing=True)
+
+
 @app.route("/devices/new", methods=["GET", "POST"])
 @logged_in
 def device_new():
@@ -343,6 +363,33 @@ def device_new():
         db().commit()
         return redirect(url_for("index"))
     return render_template("device_form.html", sites=sites)
+
+
+@app.route("/devices/<int:device_id>/edit", methods=["GET", "POST"])
+@logged_in
+def device_edit(device_id):
+    device = db().execute("SELECT * FROM devices WHERE id=?", (device_id,)).fetchone()
+    if device is None:
+        flash("Gerät nicht gefunden.", "error")
+        return redirect(url_for("index"))
+    sites = db().execute("SELECT * FROM sites ORDER BY name").fetchall()
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        address = request.form.get("address", "").strip()
+        site_id = request.form.get("site_id", type=int)
+        device_type = request.form.get("device_type", "other")
+        valid_site = db().execute("SELECT id FROM sites WHERE id=?", (site_id,)).fetchone() if site_id else None
+        if not name or not address or not valid_site:
+            flash("Bitte Name, Adresse und einen gültigen Standort angeben.", "error")
+        elif device_type not in ("router", "switch", "server", "virtual_machine", "printer", "access_point", "camera", "other"):
+            flash("Ungültiger Gerätetyp.", "error")
+        else:
+            db().execute("UPDATE devices SET site_id=?,name=?,address=?,device_type=?,notes=? WHERE id=?",
+                         (site_id, name, address, device_type, request.form.get("notes", "").strip(), device_id))
+            db().commit()
+            flash("Gerät wurde aktualisiert.", "success")
+            return redirect(url_for("index"))
+    return render_template("device_form.html", sites=sites, device=device, editing=True)
 
 
 @app.route("/checks/new", methods=["GET", "POST"])
@@ -363,6 +410,39 @@ def check_new():
             db().commit()
             return redirect(url_for("index"))
     return render_template("check_form.html", devices=devices)
+
+
+@app.route("/checks/<int:check_id>/edit", methods=["GET", "POST"])
+@logged_in
+def check_edit(check_id):
+    check = db().execute("SELECT * FROM checks WHERE id=?", (check_id,)).fetchone()
+    if check is None:
+        flash("Prüfung nicht gefunden.", "error")
+        return redirect(url_for("index"))
+    devices = db().execute("SELECT d.*,s.name site_name FROM devices d JOIN sites s ON s.id=d.site_id ORDER BY s.name,d.name").fetchall()
+    if request.method == "POST":
+        kind = request.form.get("check_type")
+        name = request.form.get("name", "").strip()
+        target = request.form.get("target", "").strip()
+        device_id = request.form.get("device_id", type=int)
+        valid_device = db().execute("SELECT id FROM devices WHERE id=?", (device_id,)).fetchone() if device_id else None
+        try:
+            ssh_port = int(request.form.get("ssh_port", 22))
+            interval = max(10, int(request.form.get("interval_seconds", 60)))
+            threshold = max(1, int(request.form.get("failure_threshold", 3)))
+        except ValueError:
+            ssh_port, interval, threshold = 0, 0, 0
+        if kind not in ("ping", "systemd") or not name or not valid_device or (kind == "systemd" and not target) or not (1 <= ssh_port <= 65535) or not interval or not threshold:
+            flash("Bitte alle erforderlichen Angaben gültig ausfüllen.", "error")
+        else:
+            db().execute("""UPDATE checks SET device_id=?,name=?,check_type=?,target=?,ssh_host=?,ssh_user=?,ssh_port=?,
+                         interval_seconds=?,failure_threshold=? WHERE id=?""",
+                         (device_id, name, kind, target, request.form.get("ssh_host", "").strip(),
+                          request.form.get("ssh_user", "").strip(), ssh_port, interval, threshold, check_id))
+            db().commit()
+            flash("Prüfung wurde aktualisiert.", "success")
+            return redirect(url_for("index"))
+    return render_template("check_form.html", devices=devices, check=check, editing=True)
 
 
 @app.route("/checks/<int:check_id>/toggle", methods=["POST"])
