@@ -38,7 +38,7 @@ scheduler = BackgroundScheduler(daemon=True)
 telegram_offset = 0
 telegram_lock = threading.Lock()
 update_lock = threading.Lock()
-update_status = {"state": "bereit", "message": "Noch keine Aktualisierung ausgeführt.", "started_at": ""}
+update_status = {"state": "bereit", "message": "Bereit für eine Updateprüfung.", "started_at": ""}
 login_attempts = {}
 login_attempts_lock = threading.Lock()
 LOGIN_WINDOW_SECONDS = 900
