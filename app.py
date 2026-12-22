@@ -375,9 +375,8 @@ def update_worker():
     updated = False
     try:
         update_status = {"state": "läuft", "message": "GitHub-Version wird geprüft …", "started_at": now()}
-        remote = run_update_command(["git", "remote", "get-url", "origin"], timeout=15).rstrip("/")
-        if remote not in ("https://github.com/dl1nux/network-monitor.git", "https://github.com/dl1nux/network-monitor"):
-            raise RuntimeError("Das konfigurierte Git-Repository stimmt nicht mit dem offiziellen Projekt-Repository überein.")
+        # Die Update-Quelle wird fest auf das offizielle Projekt gesetzt.
+        run_update_command(["git", "remote", "set-url", "origin", "https://github.com/dl1nux/network-monitor.git"], timeout=15)
         branch = run_update_command(["git", "branch", "--show-current"], timeout=15)
         if branch != "main":
             raise RuntimeError("Automatische Aktualisierungen sind nur für den Branch main aktiviert.")
