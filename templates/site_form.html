@@ -1,0 +1,1 @@
+{% extends "base.html" %}{% block content %}<section class="panel narrow"><h1>Standort anlegen</h1><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Name<input name="name" required></label><label>Beschreibung<textarea name="description"></textarea></label><button>Standort speichern</button></form></section>{% endblock %}
