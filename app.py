@@ -1,0 +1,443 @@
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import sqlite3
+import subprocess
+import threading
+import time
+from datetime import datetime, timezone
+from functools import wraps
+from pathlib import Path
+
+import requests
+from apscheduler.schedulers.background import BackgroundScheduler
+from flask import Flask, flash, g, jsonify, redirect, render_template, request, session, url_for
+from flask_wtf.csrf import CSRFProtect
+from werkzeug.security import check_password_hash, generate_password_hash
+
+APP_DIR = Path(__file__).resolve().parent
+DB_PATH = os.environ.get("NM_DATABASE", str(APP_DIR / "network-monitor.sqlite3"))
+POLL_SECONDS = max(3, int(os.environ.get("NM_POLL_SECONDS", "5")))
+app = Flask(__name__)
+app.config.update(
+    SECRET_KEY=os.environ.get("NM_SECRET_KEY") or secrets.token_hex(32),
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=os.environ.get("NM_COOKIE_SECURE", "0") == "1",
+    PERMANENT_SESSION_LIFETIME=8 * 60 *  60,
+)
+CSRFProtect(app)
+scheduler = BackgroundScheduler(daemon=True)
+telegram_offset = 0
+telegram_lock = threading.Lock()
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def db():
+    if "db" not in g:
+        Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+        g.db = sqlite3.connect(DB_PATH, timeout=15)
+        g.db.row_factory = sqlite3.Row
+        g.db.execute("PRAGMA foreign_keys=ON")
+    return g.db
+
+
+@app.teardown_appcontext
+def close_db(_error=None):
+    conn = g.pop("db", None)
+    if conn is not None:
+        conn.close()
+
+
+def init_db():
+    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH)
+    conn.executescript("""
+    PRAGMA foreign_keys=ON;
+    CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS sites(id INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT DEFAULT '');
+    CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY, site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE, name TEXT NOT NULL, address TEXT NOT NULL, device_type TEXT NOT NULL DEFAULT 'other', notes TEXT DEFAULT '');
+    CREATE TABLE IF NOT EXISTS checks(id INTEGER PRIMARY KEY, device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE, name TEXT NOT NULL, check_type TEXT NOT NULL CHECK(check_type IN ('ping','systemd')), target TEXT NOT NULL, ssh_host TEXT DEFAULT '', ssh_user TEXT DEFAULT '', ssh_port INTEGER DEFAULT 22, interval_seconds INTEGER NOT NULL DEFAULT 60, failure_threshold INTEGER NOT NULL DEFAULT 3, enabled INTEGER NOT NULL DEFAULT 1, last_status TEXT DEFAULT 'unknown', last_message TEXT DEFAULT '', last_checked TEXT DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, incident_since TEXT DEFAULT '', alert_message_id INTEGER DEFAULT NULL);
+    CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, check_id INTEGER, device_name TEXT NOT NULL, check_name TEXT NOT NULL, state TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL);
+    """)
+    conn.commit()
+    conn.close()
+
+
+def setting(key, default=""):
+    row = db().execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    return row["value"] if row else default
+
+
+def set_setting(key, value):
+    db().execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+    db().commit()
+
+
+def logged_in(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        if not session.get("user_id"):
+            return redirect(url_for("login", next=request.path))
+        return fn(*args, **kwargs)
+    return wrapper
+
+
+def telegram_send(text, buttons=None):
+    token, chat = setting("telegram_token"), setting("telegram_chat_id")
+    if not token or not chat:
+        return None
+    payload = {"chat_id": chat, "text": text, "disable_web_page_preview": True}
+    if buttons:
+        payload["reply_markup"] = {"inline_keyboard": buttons}
+    try:
+        response = requests.post(f"https://api.telegram.org/bot{token}/sendMessage", json=payload, timeout=10)
+        response.raise_for_status()
+        return response.json().get("result", {}).get("message_id")
+    except requests.RequestException:
+        app.logger.exception("Telegram send failed")
+        return None
+
+
+def run_check(check):
+    if check["check_type"] == "ping":
+        command = ["ping", "-c", "1", "-W", "2", check["target"]]
+    else:
+        host = check["ssh_host"] or check["target"]
+        port = str(check["ssh_port"] or 22)
+        unit = check["target"]
+        # Values are individual argv items; no shell is used locally or remotely.
+        remote = "systemctl show " + subprocess.list2cmdline([unit]) + " --property=ActiveState --value"
+        command = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=yes", "-p", port,
+                   f"{check['ssh_user']}@{host}", remote]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=8)
+        if check["check_type"] == "ping":
+            ok = result.returncode == 0
+            return ok, "Antwort erhalten" if ok else (result.stderr.strip() or "Ping fehlgeschlagen")
+        state = result.stdout.strip()
+        ok = result.returncode == 0 and state == "active"
+        return ok, f"systemd: {state or result.stderr.strip() or 'keine Antwort'}"
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return False, str(exc)
+
+
+def record_event(check, device_name, state, message):
+    db().execute("INSERT INTO events(check_id,device_name,check_name,state,message,created_at) VALUES(?,?,?,?,?,?)",
+                 (check["id"], device_name, check["name"], state, message, now()))
+    db().commit()
+
+
+def monitor_tick():
+    # Own connection: scheduler runs outside Flask request context.
+    conn = sqlite3.connect(DB_PATH, timeout=15)
+    conn.row_factory = sqlite3.Row
+    try:
+        checks = conn.execute("""SELECT c.*,d.name AS device_name,s.name AS site_name
+          FROM checks c JOIN devices d ON d.id=c.device_id JOIN sites s ON s.id=d.site_id
+          WHERE c.enabled=1""").fetchall()
+        current = time.time()
+        for c in checks:
+            if c["last_checked"]:
+                try:
+                    elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(c["last_checked"])).total_seconds()
+                    if elapsed < c["interval_seconds"]:
+                        continue
+                except ValueError:
+                    pass
+            # Close the scheduler connection before helper functions that use Flask's DB.
+            ok, message = run_check(c)
+            previous = c["last_status"]
+            failures = 0 if ok else c["failures"] + 1
+            status = "online" if ok else ("offline" if failures >= c["failure_threshold"] else "warning")
+            incident = c["incident_since"]
+            if not ok and failures >= c["failure_threshold"] and not incident:
+                incident = now()
+            if ok:
+                incident = ""
+            conn.execute("UPDATE checks SET last_status=?,last_message=?,last_checked=?,failures=?,incident_since=? WHERE id=?",
+                         (status, message, now(), failures, incident, c["id"]))
+            if status == "offline" and previous != "offline":
+                text = f"🚨 STÖRUNG\nStandort: {c['site_name']}\nGerät: {c['device_name']}\nPrüfung: {c['name']}\nStatus: {message}\nSeit: {incident}"
+                mid = telegram_send(text, [[{"text": "✓ Gesehen", "callback_data": f"ack:{c['id']}"},
+                                            {"text": "Jetzt prüfen", "callback_data": f"check:{c['id']}"}]])
+                conn.execute("UPDATE checks SET alert_message_id=? WHERE id=?", (mid, c["id"]))
+                conn.execute("INSERT INTO events(check_id,device_name,check_name,state,message,created_at) VALUES(?,?,?,?,?,?)",
+                             (c["id"], c["device_name"], c["name"], "offline", message, now()))
+            elif ok and previous == "offline":
+                text = f"✅ ENTWARNUNG\nStandort: {c['site_name']}\nGerät: {c['device_name']}\nPrüfung: {c['name']}\nWieder erreichbar.\nAusfall seit: {incident or 'unbekannt'}"
+                telegram_send(text)
+                conn.execute("INSERT INTO events(check_id,device_name,check_name,state,message,created_at) VALUES(?,?,?,?,?,?)",
+                             (c["id"], c["device_name"], c["name"], "online", message, now()))
+            conn.commit()
+    except Exception:
+        app.logger.exception("Monitoring tick failed")
+    finally:
+        conn.close()
+
+
+def telegram_poll():
+    global telegram_offset
+    token = setting_from_worker("telegram_token")
+    if not token:
+        return
+    try:
+        data = requests.get(f"https://api.telegram.org/bot{token}/getUpdates",
+                            params={"timeout": 1, "offset": telegram_offset, "allowed_updates": '["callback_query"]'},
+                            timeout=4).json()
+        for update in data.get("result", []):
+            telegram_offset = update["update_id"] + 1
+            callback = update.get("callback_query", {})
+            user_id = str(callback.get("from", {}).get("id", ""))
+            allowed = [x.strip() for x in setting_from_worker("telegram_allowed_users").split(",") if x.strip()]
+            action = callback.get("data", "")
+            if user_id in allowed and ":" in action:
+                kind, raw_id = action.split(":", 1)
+                if raw_id.isdigit() and kind in ("ack", "check"):
+                    if kind == "check":
+                        conn = sqlite3.connect(DB_PATH)
+                        conn.row_factory = sqlite3.Row
+                        row = conn.execute("SELECT * FROM checks WHERE id=?", (int(raw_id),)).fetchone()
+                        if row:
+                            ok, msg = run_check(row)
+                            requests.post(f"https://api.telegram.org/bot{token}/answerCallbackQuery",
+                                          json={"callback_query_id": callback.get("id"), "text": ("OK: " if ok else "Problem: ") + msg}, timeout=5)
+                        conn.close()
+                    else:
+                        requests.post(f"https://api.telegram.org/bot{token}/answerCallbackQuery",
+                                      json={"callback_query_id": callback.get("id"), "text": "Alarm als gesehen markiert."}, timeout=5)
+            else:
+                requests.post(f"https://api.telegram.org/bot{token}/answerCallbackQuery",
+                              json={"callback_query_id": callback.get("id"), "text": "Nicht autorisiert."}, timeout=5)
+    except Exception:
+        app.logger.debug("Telegram polling unavailable", exc_info=True)
+
+
+def setting_from_worker(key):
+    conn = sqlite3.connect(DB_PATH)
+    row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    conn.close()
+    return row[0] if row else ""
+
+
+def dashboard_data():
+    rows = db().execute("""SELECT s.id site_id,s.name site_name,d.id device_id,d.name device_name,d.address,d.device_type,
+       c.id check_id,c.name check_name,c.check_type,c.last_status,c.last_message,c.last_checked,c.enabled
+       FROM sites s LEFT JOIN devices d ON d.site_id=s.id LEFT JOIN checks c ON c.device_id=d.id
+       ORDER BY s.name,d.name,c.name""").fetchall()
+    return rows
+
+
+@app.route("/")
+@logged_in
+def index():
+    rows = dashboard_data()
+    counts = {"online": 0, "offline": 0, "warning": 0, "unknown": 0}
+    for r in rows:
+        if r["check_id"] and r["enabled"]:
+            counts[r["last_status"] if r["last_status"] in counts else "unknown"] += 1
+    return render_template("index.html", rows=rows, counts=counts)
+
+
+@app.route("/setup", methods=["GET", "POST"])
+def setup():
+    if db().execute("SELECT COUNT(*) n FROM users").fetchone()["n"]:
+        return redirect(url_for("login"))
+    if request.method == "POST":
+        username, password = request.form.get("username", "").strip(), request.form.get("password", "")
+        if len(username) < 3 or len(password) < 12:
+            flash("Benutzername mindestens 3 Zeichen, Passwort mindestens 12 Zeichen.", "error")
+        else:
+            db().execute("INSERT INTO users(username,password_hash,created_at) VALUES(?,?,?)",
+                         (username, generate_password_hash(password), now()))
+            db().commit()
+            flash("Administratorkonto erstellt. Bitte anmelden.", "success")
+            return redirect(url_for("login"))
+    return render_template("setup.html")
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "POST":
+        row = db().execute("SELECT * FROM users WHERE username=?", (request.form.get("username", ""),)).fetchone()
+        if row and check_password_hash(row["password_hash"], request.form.get("password", "")):
+            session.clear()
+            session["user_id"] = row["id"]
+            session["username"] = row["username"]
+            session.permanent = True
+            return redirect(url_for("index"))
+        flash("Anmeldung fehlgeschlagen.", "error")
+    return render_template("login.html")
+
+
+@app.post("/logout")
+@logged_in
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
+
+
+@app.route("/sites/new", methods=["GET", "POST"])
+@logged_in
+def site_new():
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        if name:
+            db().execute("INSERT INTO sites(name,description) VALUES(?,?)", (name, request.form.get("description", "")))
+            db().commit()
+            return redirect(url_for("index"))
+    return render_template("site_form.html")
+
+
+@app.route("/devices/new", methods=["GET", "POST"])
+@logged_in
+def device_new():
+    sites = db().execute("SELECT * FROM sites ORDER BY name").fetchall()
+    if request.method == "POST":
+        db().execute("INSERT INTO devices(site_id,name,address,device_type,notes) VALUES(?,?,?,?,?)",
+                     (request.form["site_id"], request.form["name"].strip(), request.form["address"].strip(),
+                      request.form.get("device_type", "other"), request.form.get("notes", "")))
+        db().commit()
+        return redirect(url_for("index"))
+    return render_template("device_form.html", sites=sites)
+
+
+@app.route("/checks/new", methods=["GET", "POST"])
+@logged_in
+def check_new():
+    devices = db().execute("SELECT d.*,s.name site_name FROM devices d JOIN sites s ON s.id=d.site_id ORDER BY s.name,d.name").fetchall()
+    if request.method == "POST":
+        kind = request.form.get("check_type")
+        if kind not in ("ping", "systemd"):
+            flash("Ungültiger Prüftyp.", "error")
+        else:
+            db().execute("""INSERT INTO checks(device_id,name,check_type,target,ssh_host,ssh_user,ssh_port,interval_seconds,failure_threshold)
+              VALUES(?,?,?,?,?,?,?,?,?)""",
+              (request.form["device_id"], request.form["name"].strip(), kind, request.form["target"].strip(),
+               request.form.get("ssh_host", "").strip(), request.form.get("ssh_user", "").strip(),
+               int(request.form.get("ssh_port", 22)), max(10, int(request.form.get("interval_seconds", 60))),
+               max(1, int(request.form.get("failure_threshold", 3)))))
+            db().commit()
+            return redirect(url_for("index"))
+    return render_template("check_form.html", devices=devices)
+
+
+@app.route("/checks/<int:check_id>/toggle", methods=["POST"])
+@logged_in
+def check_toggle(check_id):
+    db().execute("UPDATE checks SET enabled=1-enabled WHERE id=?", (check_id,))
+    db().commit()
+    return redirect(url_for("index"))
+
+
+@app.route("/settings", methods=["GET", "POST"])
+@logged_in
+def settings():
+    if request.method == "POST":
+        for key in ("telegram_token", "telegram_chat_id", "telegram_allowed_users"):
+            set_setting(key, request.form.get(key, "").strip())
+        flash("Einstellungen gespeichert.", "success")
+        if request.form.get("test_message"):
+            telegram_send("✅ Network Monitor: Testnachricht erfolgreich.")
+            flash("Testnachricht wurde angefordert.", "success")
+        return redirect(url_for("settings"))
+    return render_template("settings.html", token=setting("telegram_token"), chat=setting("telegram_chat_id"),
+                           allowed=setting("telegram_allowed_users"))
+
+
+@app.route("/backup", methods=["GET", "POST"])
+@logged_in
+def backup():
+    if request.method == "GET":
+        sites = db().execute("SELECT * FROM sites ORDER BY name").fetchall()
+        devices = db().execute("SELECT d.*,s.name site_name FROM devices d JOIN sites s ON s.id=d.site_id").fetchall()
+        checks = db().execute("SELECT c.*,d.name device_name FROM checks c JOIN devices d ON d.id=c.device_id").fetchall()
+        payload = {"format": "network-monitor-definitions", "version": 1,
+                   "sites": [dict(x) for x in sites],
+                   "devices": [dict(x) for x in devices],
+                   "checks": [{k: x[k] for k in ("device_id","name","check_type","target","ssh_host","ssh_user","ssh_port","interval_seconds","failure_threshold","enabled")} for x in checks]}
+        return jsonify(payload), 200, {"Content-Disposition": "attachment; filename=network-monitor-export.json"}
+    uploaded = request.files.get("file")
+    if not uploaded:
+        flash("Bitte eine JSON-Datei auswählen.", "error")
+        return redirect(url_for("backup"))
+    try:
+        payload = json.load(uploaded)
+        if payload.get("format") != "network-monitor-definitions" or payload.get("version") != 1:
+            raise ValueError("Unbekanntes Exportformat.")
+        selected_sites = set(request.form.getlist("site"))
+        selected_devices = set(request.form.getlist("device"))
+        selected_checks = set(request.form.getlist("check"))
+        site_map, device_map = {}, {}
+        conn = db()
+        for i, site in enumerate(payload.get("sites", [])):
+            old = str(i)
+            if old in selected_sites:
+                cur = conn.execute("INSERT INTO sites(name,description) VALUES(?,?)",
+                                   (site["name"], site.get("description", "")))
+                site_map[old] = cur.lastrowid
+        for i, device in enumerate(payload.get("devices", [])):
+            old_site = str(device.get("site_index", device.get("site_id", "")))
+            # Exports are normalized with site_index in the client-side selection workflow.
+            if str(i) in selected_devices and old_site in site_map:
+                cur = conn.execute("INSERT INTO devices(site_id,name,address,device_type,notes) VALUES(?,?,?,?,?)",
+                    (site_map[old_site], device["name"], device["address"], device.get("device_type","other"), device.get("notes","")))
+                device_map[str(i)] = cur.lastrowid
+        for i, check in enumerate(payload.get("checks", [])):
+            old_dev = str(check.get("device_index", check.get("device_id", "")))
+            if str(i) in selected_checks and old_dev in device_map:
+                conn.execute("""INSERT INTO checks(device_id,name,check_type,target,ssh_host,ssh_user,ssh_port,interval_seconds,failure_threshold,enabled)
+                  VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                  (device_map[old_dev], check["name"], check["check_type"], check["target"], check.get("ssh_host",""),
+                   check.get("ssh_user",""), check.get("ssh_port",22), check.get("interval_seconds",60),
+                   check.get("failure_threshold",3), check.get("enabled",1)))
+        conn.commit()
+        flash("Ausgewählte Definitionen wurden importiert.", "success")
+    except Exception as exc:
+        db().rollback()
+        flash(f"Import fehlgeschlagen: {exc}", "error")
+    return redirect(url_for("backup"))
+
+
+@app.get("/api/status")
+@logged_in
+def api_status():
+    return jsonify([dict(r) for r in dashboard_data()])
+
+
+@app.get("/events")
+@logged_in
+def events():
+    rows = db().execute("SELECT * FROM events ORDER BY id DESC LIMIT 200").fetchall()
+    return render_template("events.html", rows=rows)
+
+
+@app.context_processor
+def inject_globals():
+    return {"current_user": session.get("username")}
+
+
+@app.before_request
+def require_setup():
+    if request.endpoint not in ("setup", "static") and db().execute("SELECT COUNT(*) n FROM users").fetchone()["n"] == 0:
+        return redirect(url_for("setup"))
+
+
+def start_background():
+    if not scheduler.running:
+        scheduler.add_job(monitor_tick, "interval", seconds=POLL_SECONDS, id="monitor", max_instances=1, coalesce=True)
+        scheduler.add_job(telegram_poll, "interval", seconds=3, id="telegram", max_instances=1, coalesce=True)
+        scheduler.start()
+
+
+init_db()
+start_background()
+
+if __name__ == "__main__":
+    app.run(host=os.environ.get("NM_HOST", "127.0.0.1"), port=int(os.environ.get("NM_PORT", "8080")), debug=False)
