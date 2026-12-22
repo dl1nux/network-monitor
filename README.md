@@ -56,17 +56,119 @@ Das Installationsskript legt die Anwendung unter `/opt/network-monitor`, die SQL
 
 ## Telegram einrichten (privater Kanal)
 
-1. Öffne in Telegram den offiziellen Account **@BotFather** und sende den Befehl `/newbot`.
-2. Folge den Anweisungen und kopiere den Bot-Token. Behandle ihn wie ein Passwort und speichere ihn niemals im Git-Repository.
-3. Erstelle in Telegram einen **privaten Kanal** (Neue Nachricht → Neuer Kanal → Privat).
-4. Füge den Bot als Administrator zum Kanal hinzu. Er benötigt die Berechtigung, Nachrichten zu veröffentlichen.
-5. Ermittle die Kanal-ID. Eine Möglichkeit: Leite vorübergehend einen Beitrag aus dem Kanal an einen Bot wie `@userinfobot` weiter. Alternativ kannst du nach dem Hinzufügen des Bots die Telegram-Bot-API-Methode `getUpdates` verwenden und dort die `channel_post.chat.id` auslesen. IDs privater Kanäle sind üblicherweise negative Zahlen, die mit `-100` beginnen.
-6. Öffne in der Weboberfläche des Network Monitors **Einstellungen → Telegram**, trage Bot-Token und Kanal-ID ein und speichere die Angaben. Verwende anschließend **Testnachricht senden**.
-7. Für interaktive Schaltflächen in Telegram trägst du deine persönliche numerische Telegram-Benutzer-ID in das Feld für erlaubte Benutzer-IDs ein. Mehrere IDs können durch Kommas getrennt werden. Dadurch sind Bot-Aktionen auf ausdrücklich freigegebene Konten beschränkt.
+Mit Telegram kann Network Monitor Störungen und Entwarnungen in einen privaten Kanal senden. Für die Einrichtung benötigst du einen eigenen Bot und einen privaten Kanal.
 
-**Wichtig:** Ein privater Kanal eignet sich besonders für einseitige Alarmmeldungen. Die Inline-Schaltflächen des Bots können dazu dienen, eine Meldung zu bestätigen oder eine sofortige erneute Prüfung anzufordern. Die Anwendung führt keine Reparaturbefehle auf entfernten Systemen aus. Falls Telegram-Rückmeldungen vorübergehend nicht verfügbar sind, laufen die regulären zeitgesteuerten Prüfungen weiter.
+### 1. Bot bei BotFather erstellen
 
-Telegram-Bot-Tokens werden in der lokalen Anwendungsdatenbank gespeichert. Beschränke daher den Zugriff auf den Rechner und dessen Sicherungen. Sollte ein Token offengelegt werden, solltest du ihn über BotFather erneuern.
+1. Öffne in Telegram den offiziellen Bot **[@BotFather](https://t.me/BotFather)**.
+2. Sende `/newbot`.
+3. Gib einen Anzeigenamen für den Bot ein, zum Beispiel `Network Monitor`.
+4. Lege anschließend einen eindeutigen Benutzernamen fest. Er muss auf `bot` enden, zum Beispiel `mein_netmonitor_bot`.
+5. BotFather zeigt dir einen **HTTP-API-Token**. Kopiere ihn und bewahre ihn sicher auf. Der Token sieht ungefähr wie eine lange Zeichenfolge aus.
+
+Der Token ist ein Geheimnis wie ein Passwort: Nicht in Chats, Screenshots, Tickets oder öffentliche Dateien kopieren. Wer den Token besitzt, kann deinen Bot steuern. Falls er versehentlich bekannt wird, kannst du ihn über BotFather widerrufen und einen neuen erzeugen.
+
+### 2. Privaten Telegram-Kanal erstellen und Bot hinzufügen
+
+1. Erstelle in Telegram einen neuen Kanal und wähle **Privat** als Kanaltyp.
+2. Öffne die Kanalinformationen und gehe zu **Administratoren**.
+3. Wähle **Administrator hinzufügen** und suche nach dem Benutzernamen deines Bots (zum Beispiel `@mein_netmonitor_bot`).
+4. Füge den Bot als Administrator hinzu. Er benötigt mindestens die Berechtigung **Nachrichten posten**.
+5. Veröffentliche nach dem Hinzufügen einen neuen Testbeitrag im Kanal.
+
+Der Bot muss Administrator sein, damit er zuverlässig in den Kanal schreiben kann. Ein bloßes Mitglied reicht dafür nicht.
+
+### 3. Kanal-ID ermitteln
+
+Network Monitor benötigt neben dem Bot-Token die numerische ID des Zielkanals. Der Kanalname oder Einladungslink ist dafür nicht ausreichend. Private Kanal-IDs sind normalerweise negative Zahlen und beginnen häufig mit `-100`, zum Beispiel `-1001234567890`.
+
+**Methode A – mit einem ID-Hilfsbot (wenn verfügbar):**
+
+1. Leite einen Beitrag aus deinem Kanal an einen Telegram-ID-Hilfsbot wie [@userinfobot](https://t.me/userinfobot) weiter.
+2. Prüfe, ob die Antwort ausdrücklich die ID des ursprünglichen Kanals nennt. Übernimm nicht versehentlich deine persönliche Benutzer-ID.
+3. Wenn der Hilfsbot keine Kanal-ID ausgibt, verwende Methode B.
+
+**Methode B – über die Telegram-Bot-API:**
+
+Diese Methode verwendet deinen eigenen Bot. Network Monitor fragt die Bot-API im laufenden Betrieb selbst nach Callback-Aktionen ab. Deshalb muss der Dienst für die manuelle Abfrage kurz angehalten werden, damit sich nicht zwei Abfragen gegenseitig stören.
+
+1. Stelle sicher, dass der Bot bereits Kanaladministrator ist und du einen **neuen** Beitrag im Kanal veröffentlicht hast.
+2. Melde dich per SSH am Network-Monitor-Rechner an und halte den Dienst kurz an:
+
+   ```bash
+   sudo systemctl stop network-monitor
+   ```
+
+3. Rufe die Bot-API auf. Ersetze `DEIN_BOT_TOKEN` durch den Token aus Schritt 1:
+
+   ```text
+   https://api.telegram.org/botDEIN_BOT_TOKEN/getUpdates?allowed_updates=%5B%22channel_post%22%5D
+   ```
+
+   Behandle auch diese URL vertraulich: Sie enthält deinen Bot-Token. Gib sie nicht weiter und veröffentliche keinen Screenshot davon. Alternativ kannst du den Aufruf lokal im Terminal durchführen, ohne den Token in der Shell-History zu speichern:
+
+   ```bash
+   read -rsp "Bot-Token: " BOT_TOKEN; echo
+   curl -sS --get "https://api.telegram.org/bot${BOT_TOKEN}/getUpdates" \
+     --data-urlencode 'allowed_updates=["channel_post"]'
+   unset BOT_TOKEN
+   ```
+
+4. In der JSON-Antwort sollte ein Eintrag mit `"channel_post"` erscheinen. Suche darin nach `"chat"` und dann nach `"id"`. Beispiel:
+
+   ```json
+   {
+     "ok": true,
+     "result": [
+       {
+         "channel_post": {
+           "chat": {
+             "id": -1001234567890,
+             "title": "Mein Monitoring-Kanal",
+             "type": "channel"
+           }
+         }
+       }
+     ]
+   }
+   ```
+
+5. Übernimm ausschließlich die Zahl aus `channel_post.chat.id` – im Beispiel also `-1001234567890`. Wenn `"result": []` erscheint, hat Telegram für diese Abfrage keine passenden neuen Updates bereitgestellt. Prüfe, ob der Bot Administrator ist, veröffentliche einen weiteren neuen Kanalbeitrag und rufe die Adresse erneut auf.
+6. Starte Network Monitor danach unbedingt wieder:
+
+   ```bash
+   sudo systemctl start network-monitor
+   ```
+
+   Prüfe bei Bedarf den Status mit `sudo systemctl status network-monitor`.
+
+### 4. Bot in Network Monitor eintragen und testen
+
+1. Öffne die Weboberfläche von Network Monitor und melde dich als Administrator an.
+2. Öffne **Einstellungen → Telegram**.
+3. Trage den vollständigen Bot-Token in das Token-Feld ein.
+4. Trage die Kanal-ID einschließlich des Minuszeichens in das Feld für die Chat-/Kanal-ID ein.
+5. Speichere die Einstellungen.
+6. Klicke auf **Testnachricht senden**. Die Nachricht sollte im privaten Kanal erscheinen.
+
+Wenn keine Nachricht ankommt, kontrolliere Token und Kanal-ID auf Tippfehler und stelle sicher, dass der Bot im richtigen Kanal Administrator ist und Nachrichten posten darf.
+
+### 5. Telegram-Benutzer-ID für Schaltflächen freigeben (optional)
+
+Wenn du die Inline-Schaltflächen in Alarmmeldungen verwenden möchtest, muss Network Monitor wissen, welche Telegram-Benutzer diese Aktionen ausführen dürfen.
+
+1. Ermittle deine persönliche numerische Benutzer-ID mit einem ID-Hilfsbot, zum Beispiel [@userinfobot](https://t.me/userinfobot). Das ist deine **Benutzer-ID**, nicht die Kanal-ID.
+2. Trage die numerische ID in Network Monitor im Feld für erlaubte Benutzer-IDs ein.
+3. Mehrere Benutzer-IDs können durch Kommas getrennt werden.
+
+Nur die hier eingetragenen Benutzer dürfen Bot-Aktionen über die Inline-Schaltflächen auslösen. Die Kanal-ID bleibt davon unabhängig.
+
+**Hinweise zu Betrieb und Sicherheit:**
+
+- Ein privater Kanal eignet sich für einseitige Alarm- und Entwarnungsmeldungen. Die Inline-Schaltflächen können eine Meldung bestätigen oder eine sofortige erneute Prüfung anfordern.
+- Die Anwendung führt keine Reparaturbefehle auf entfernten Systemen aus. Wenn Telegram vorübergehend nicht erreichbar ist, laufen die regulären zeitgesteuerten Prüfungen weiter.
+- Network Monitor speichert den Bot-Token in der lokalen Anwendungsdatenbank. Beschränke den Zugriff auf den Rechner und dessen Sicherungen.
+- Gib den Bot-Token niemals an Dritte weiter. Falls er offengelegt wird, widerrufe ihn über BotFather und hinterlege den neuen Token in Network Monitor.
 
 ## Standorte, Geräte und Prüfungen anlegen
 
