@@ -276,7 +276,7 @@ def setup():
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
-    client = request.remote_addr or "unknown"
+    client = (request.headers.get("X-Forwarded-For", "").split(",")[0].strip() or request.remote_addr or "unknown")
     current = time.monotonic()
     with login_attempts_lock:
         attempts = [stamp for stamp in login_attempts.get(client, []) if current - stamp < LOGIN_WINDOW_SECONDS]
