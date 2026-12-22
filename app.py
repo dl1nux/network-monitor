@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import shlex
 import sqlite3
 import subprocess
 import threading
@@ -113,7 +114,7 @@ def run_check(check):
         port = str(check["ssh_port"] or 22)
         unit = check["target"]
         # Values are individual argv items; no shell is used locally or remotely.
-        remote = "systemctl show " + subprocess.list2cmdline([unit]) + " --property=ActiveState --value"
+        remote = "systemctl show " + shlex.quote(unit) + " --property=ActiveState --value"
         command = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=yes", "-p", port,
                    f"{check['ssh_user']}@{host}", remote]
     try:
@@ -351,50 +352,63 @@ def settings():
                            allowed=setting("telegram_allowed_users"))
 
 
+@app.get("/backup/export")
+@logged_in
+def backup_export():
+    conn = db()
+    sites = conn.execute("SELECT * FROM sites ORDER BY id").fetchall()
+    devices = conn.execute("SELECT * FROM devices ORDER BY id").fetchall()
+    checks = conn.execute("SELECT * FROM checks ORDER BY id").fetchall()
+    site_index = {row["id"]: i for i, row in enumerate(sites)}
+    device_index = {row["id"]: i for i, row in enumerate(devices)}
+    payload = {
+        "format": "network-monitor-definitions", "version": 1,
+        "sites": [{"name": x["name"], "description": x["description"]} for x in sites],
+        "devices": [{"site_index": site_index[x["site_id"]], "name": x["name"], "address": x["address"],
+                     "device_type": x["device_type"], "notes": x["notes"]} for x in devices],
+        "checks": [{"device_index": device_index[x["device_id"]], "name": x["name"], "check_type": x["check_type"],
+                    "target": x["target"], "ssh_host": x["ssh_host"], "ssh_user": x["ssh_user"],
+                    "ssh_port": x["ssh_port"], "interval_seconds": x["interval_seconds"],
+                    "failure_threshold": x["failure_threshold"], "enabled": x["enabled"]} for x in checks]
+    }
+    response = jsonify(payload)
+    response.headers["Content-Disposition"] = "attachment; filename=network-monitor-export.json"
+    return response
+
+
 @app.route("/backup", methods=["GET", "POST"])
 @logged_in
 def backup():
     if request.method == "GET":
-        sites = db().execute("SELECT * FROM sites ORDER BY name").fetchall()
-        devices = db().execute("SELECT d.*,s.name site_name FROM devices d JOIN sites s ON s.id=d.site_id").fetchall()
-        checks = db().execute("SELECT c.*,d.name device_name FROM checks c JOIN devices d ON d.id=c.device_id").fetchall()
-        payload = {"format": "network-monitor-definitions", "version": 1,
-                   "sites": [dict(x) for x in sites],
-                   "devices": [dict(x) for x in devices],
-                   "checks": [{k: x[k] for k in ("device_id","name","check_type","target","ssh_host","ssh_user","ssh_port","interval_seconds","failure_threshold","enabled")} for x in checks]}
-        return jsonify(payload), 200, {"Content-Disposition": "attachment; filename=network-monitor-export.json"}
-    uploaded = request.files.get("file")
-    if not uploaded:
-        flash("Bitte eine JSON-Datei auswählen.", "error")
-        return redirect(url_for("backup"))
+        return render_template("backup.html")
     try:
-        payload = json.load(uploaded)
+        payload = json.loads(request.form.get("payload", "{}"))
         if payload.get("format") != "network-monitor-definitions" or payload.get("version") != 1:
             raise ValueError("Unbekanntes Exportformat.")
-        selected_sites = set(request.form.getlist("site"))
-        selected_devices = set(request.form.getlist("device"))
-        selected_checks = set(request.form.getlist("check"))
-        site_map, device_map = {}, {}
+        selected_sites = {int(x) for x in request.form.getlist("site")}
+        selected_devices = {int(x) for x in request.form.getlist("device")}
+        selected_checks = {int(x) for x in request.form.getlist("check")}
         conn = db()
+        site_map, device_map = {}, {}
         for i, site in enumerate(payload.get("sites", [])):
-            old = str(i)
-            if old in selected_sites:
+            if i in selected_sites:
                 cur = conn.execute("INSERT INTO sites(name,description) VALUES(?,?)",
                                    (site["name"], site.get("description", "")))
-                site_map[old] = cur.lastrowid
+                site_map[i] = cur.lastrowid
         for i, device in enumerate(payload.get("devices", [])):
-            old_site = str(device.get("site_index", device.get("site_id", "")))
-            # Exports are normalized with site_index in the client-side selection workflow.
-            if str(i) in selected_devices and old_site in site_map:
+            parent = int(device.get("site_index", -1))
+            if i in selected_devices and parent in site_map:
                 cur = conn.execute("INSERT INTO devices(site_id,name,address,device_type,notes) VALUES(?,?,?,?,?)",
-                    (site_map[old_site], device["name"], device["address"], device.get("device_type","other"), device.get("notes","")))
-                device_map[str(i)] = cur.lastrowid
+                    (site_map[parent], device["name"], device["address"], device.get("device_type","other"), device.get("notes","")))
+                device_map[i] = cur.lastrowid
         for i, check in enumerate(payload.get("checks", [])):
-            old_dev = str(check.get("device_index", check.get("device_id", "")))
-            if str(i) in selected_checks and old_dev in device_map:
+            parent = int(check.get("device_index", -1))
+            if i in selected_checks and parent in device_map:
+                if check.get("check_type") not in ("ping", "systemd"):
+                    raise ValueError("Ungültiger Prüftyp im Import.")
                 conn.execute("""INSERT INTO checks(device_id,name,check_type,target,ssh_host,ssh_user,ssh_port,interval_seconds,failure_threshold,enabled)
                   VALUES(?,?,?,?,?,?,?,?,?,?)""",
-                  (device_map[old_dev], check["name"], check["check_type"], check["target"], check.get("ssh_host",""),
+                  (device_map[parent], check["name"], check["check_type"], check["target"], check.get("ssh_host",""),
                    check.get("ssh_user",""), check.get("ssh_port",22), check.get("interval_seconds",60),
                    check.get("failure_threshold",3), check.get("enabled",1)))
         conn.commit()
