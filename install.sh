@@ -40,6 +40,8 @@ elif [[ -f "$(pwd)/app.py" && -f "$(pwd)/requirements.txt" ]]; then
 else
   git clone "$REPO_URL" "$APP_DIR"
 fi
+# Auch bei einer lokalen Erstinstallation bleibt GitHub die Update-Quelle.
+git -C "$APP_DIR" remote set-url origin "$REPO_URL"
 chown -R "$SERVICE_USER:$SERVICE_USER" "$APP_DIR" "$DATA_DIR"
 
 runuser -u "$SERVICE_USER" -- python3 -m venv "$APP_DIR/venv"
