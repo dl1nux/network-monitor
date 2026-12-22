@@ -35,6 +35,8 @@ install -d -m 0750 "$ETC_DIR"
 
 if [[ -d "$APP_DIR/.git" ]]; then
   git -C "$APP_DIR" pull --ff-only
+elif [[ -f "$(pwd)/app.py" && -f "$(pwd)/requirements.txt" ]]; then
+  git clone "$(pwd)" "$APP_DIR"
 else
   git clone "$REPO_URL" "$APP_DIR"
 fi
