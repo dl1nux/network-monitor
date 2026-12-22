@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel narrow">
+  <h1>Software aktualisieren</h1>
+  <p>Prüft das offizielle GitHub-Repository und installiert verfügbare Änderungen aus dem Branch <code>main</code>.</p>
+  <p><strong>Installierter Commit:</strong> <code>{{ installed_commit }}</code></p>
+  <p><strong>Status:</strong> {{ status.state }}</p>
+  <p>{{ status.message }}</p>
+  {% if status.state in ["wartet", "läuft", "neustart"] %}
+    <p class="muted">Die Aktualisierung kann einige Minuten dauern. Lade diese Seite erneut, um den Status zu prüfen.</p>
+    <meta http-equiv="refresh" content="5">
+  {% endif %}
+  <form method="post" onsubmit="return confirm('Jetzt nach Updates auf GitHub suchen und diese installieren? Die Anwendung startet danach neu.');">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button {% if status.state in ["wartet", "läuft", "neustart"] %}disabled{% endif %}>Jetzt auf GitHub aktualisieren</button>
+  </form>
+  <p class="muted">Vor dem Update wird – sofern vorhanden – eine SQLite-Datenbanksicherung angelegt. Lokale Änderungen im Installationsverzeichnis verhindern die Aktualisierung.</p>
+</section>
+{% endblock %}
