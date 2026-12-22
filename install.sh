@@ -33,15 +33,18 @@ fi
 install -d -o "$SERVICE_USER" -g "$SERVICE_USER" "$APP_DIR" "$DATA_DIR"
 install -d -m 0750 "$ETC_DIR"
 
+# Das Repository gehört dem Dienstkonto. Git-Befehle deshalb ebenfalls
+# als Dienstkonto ausführen, sonst blockiert Git "dubious ownership".
 if [[ -d "$APP_DIR/.git" ]]; then
-  git -C "$APP_DIR" pull --ff-only
+  chown -R "$SERVICE_USER:$SERVICE_USER" "$APP_DIR"
+  runuser -u "$SERVICE_USER" -- git -C "$APP_DIR" pull --ff-only
 elif [[ -f "$(pwd)/app.py" && -f "$(pwd)/requirements.txt" ]]; then
-  git clone "$(pwd)" "$APP_DIR"
+  runuser -u "$SERVICE_USER" -- git clone "$(pwd)" "$APP_DIR"
 else
-  git clone "$REPO_URL" "$APP_DIR"
+  runuser -u "$SERVICE_USER" -- git clone "$REPO_URL" "$APP_DIR"
 fi
 # Auch bei einer lokalen Erstinstallation bleibt GitHub die Update-Quelle.
-git -C "$APP_DIR" remote set-url origin "$REPO_URL"
+runuser -u "$SERVICE_USER" -- git -C "$APP_DIR" remote set-url origin "$REPO_URL"
 chown -R "$SERVICE_USER:$SERVICE_USER" "$APP_DIR" "$DATA_DIR"
 
 runuser -u "$SERVICE_USER" -- python3 -m venv "$APP_DIR/venv"
