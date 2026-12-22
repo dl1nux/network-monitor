@@ -276,12 +276,21 @@ def setup():
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
-    client = (request.headers.get("X-Forwarded-For", "").split(",")[0].strip() or request.remote_addr or "unknown")
+    client = (request.headers.get("X-Forwarded-For", "").split(",")[-1].strip() or request.remote_addr or "unknown")
     current = time.monotonic()
     with login_attempts_lock:
-        attempts = [stamp for stamp in login_attempts.get(client, []) if current - stamp < LOGIN_WINDOW_SECONDS]
-        login_attempts[client] = attempts
+        for address, stamps in list(login_attempts.items()):
+            fresh = [stamp for stamp in stamps if current - stamp < LOGIN_WINDOW_SECONDS]
+            if fresh:
+                login_attempts[address] = fresh
+            else:
+                login_attempts.pop(address, None)
+        attempts = login_attempts.setdefault(client, [])
         blocked = len(attempts) >= LOGIN_MAX_ATTEMPTS
+        if len(login_attempts) > 10000:
+            oldest = next(iter(login_attempts))
+            if oldest != client:
+                login_attempts.pop(oldest, None)
     if request.method == "POST":
         if blocked:
             app.logger.warning("Login rate limit reached for %s", client)
