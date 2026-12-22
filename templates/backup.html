@@ -1,1 +1,23 @@
-{% extends "base.html" %}{% block content %}<section class="panel"><h1>Backup / Import</h1><p>Exportiert werden nur Definitionen, keine Zugangsdaten, Telegram-Tokens, Benutzer oder Ereignisse.</p><a class="button" href="{{ url_for('backup') }}">JSON-Export herunterladen</a><hr><h2>Import</h2><p>Wähle die JSON-Datei aus. Der Import ist additiv und legt neue Einträge an, überschreibt keine bestehenden Definitionen.</p><form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Exportdatei<input type="file" name="file" accept="application/json" required></label><p class="muted">Für eine selektive Übernahme bitte vor dem Import die gewünschte Auswahl aus dem JSON-Export anhand der Standort-/Geräte-/Prüfdefinitionen vorbereiten. Vollständige Auswahl wird importiert, sofern die Beziehungen passen.</p><button>Ausgewählte Definitionen importieren</button></form></section>{% endblock %}
+{% extends "base.html" %}{% block content %}
+<section class="panel"><h1>Backup / Import</h1>
+<p>Exportiert werden nur Standorte, Geräte und Prüfdefinitionen. Zugangsdaten, Telegram-Tokens, Benutzer und Ereignisse sind ausgeschlossen.</p>
+<a class="button" href="{{ url_for('backup_export') }}">JSON-Export herunterladen</a><hr>
+<h2>Selektiver Import</h2><p>Wähle eine zuvor exportierte JSON-Datei. Danach kannst du Standorte, Geräte und einzelne Prüfungen auswählen. Geräte werden nur importiert, wenn ihr Standort gewählt ist; Prüfungen nur mit ausgewähltem Gerät.</p>
+<form method="post" enctype="multipart/form-data" id="import-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<label>Exportdatei<input id="json-file" type="file" accept="application/json" required></label>
+<input type="hidden" name="payload" id="payload"><div id="selection" class="selection"></div>
+<button id="import-button" disabled>Auswahl importieren</button></form></section>
+<script>
+const fileInput=document.getElementById('json-file'), selection=document.getElementById('selection'), payloadInput=document.getElementById('payload'), submitButton=document.getElementById('import-button');
+fileInput.addEventListener('change',async()=>{selection.innerHTML='';submitButton.disabled=true;const file=fileInput.files[0];if(!file)return;
+try{const data=JSON.parse(await file.text());if(data.format!=='network-monitor-definitions'||data.version!==1)throw new Error('Unbekanntes Exportformat');payloadInput.value=JSON.stringify(data);
+const group=(title)=>{const h=document.createElement('h3');h.textContent=title;selection.appendChild(h)};
+const checkbox=(name,index,label)=>{const row=document.createElement('label');row.className='import-choice';const input=document.createElement('input');input.type='checkbox';input.name=name;input.value=index;input.checked=true;row.append(input,document.createTextNode(label));selection.appendChild(row)};
+group('Standorte');data.sites.forEach((x,i)=>checkbox('site',i,x.name));
+group('Geräte');data.devices.forEach((x,i)=>checkbox('device',i,x.name+' · '+x.address+' (Standort '+(data.sites[x.site_index]?.name||'?')+')'));
+group('Prüfungen');data.checks.forEach((x,i)=>checkbox('check',i,x.name+' · '+x.check_type+' (Gerät '+(data.devices[x.device_index]?.name||'?')+')'));
+submitButton.disabled=false;
+}catch(e){selection.textContent='Datei konnte nicht gelesen werden: '+e.message;}});
+document.getElementById('import-form').addEventListener('submit',e=>{const sites=new Set([...document.querySelectorAll('input[name=site]:checked')].map(x=>Number(x.value)));const devices=new Set([...document.querySelectorAll('input[name=device]:checked')].map(x=>Number(x.value)));const data=JSON.parse(payloadInput.value);const checks=new Set([...document.querySelectorAll('input[name=check]:checked')].map(x=>Number(x.value)));const badDevice=data.devices.some((d,i)=>devices.has(i)&&!sites.has(Number(d.site_index)));const badCheck=data.checks.some((c,i)=>checks.has(i)&&!devices.has(Number(c.device_index)));if(badDevice||badCheck){e.preventDefault();alert('Bitte wähle auch den übergeordneten Standort bzw. das zugehörige Gerät aus.');}});
+</script>{% endblock %}
