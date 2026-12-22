@@ -30,7 +30,8 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=os.environ.get("NM_COOKIE_SECURE", "0") == "1",
-    PERMANENT_SESSION_LIFETIME=8 * 60 *  60,
+    PERMANENT_SESSION_LIFETIME=8 * 60 * 60,
+    MAX_CONTENT_LENGTH=1 * 1024 * 1024,
 )
 CSRFProtect(app)
 scheduler = BackgroundScheduler(daemon=True)
@@ -38,6 +39,10 @@ telegram_offset = 0
 telegram_lock = threading.Lock()
 update_lock = threading.Lock()
 update_status = {"state": "bereit", "message": "Noch keine Aktualisierung ausgeführt.", "started_at": ""}
+login_attempts = {}
+login_attempts_lock = threading.Lock()
+LOGIN_WINDOW_SECONDS = 900
+LOGIN_MAX_ATTEMPTS = 5
 
 
 def now():
@@ -271,14 +276,29 @@ def setup():
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
+    client = request.remote_addr or "unknown"
+    current = time.monotonic()
+    with login_attempts_lock:
+        attempts = [stamp for stamp in login_attempts.get(client, []) if current - stamp < LOGIN_WINDOW_SECONDS]
+        login_attempts[client] = attempts
+        blocked = len(attempts) >= LOGIN_MAX_ATTEMPTS
     if request.method == "POST":
+        if blocked:
+            app.logger.warning("Login rate limit reached for %s", client)
+            flash("Zu viele fehlgeschlagene Anmeldeversuche. Bitte 15 Minuten warten.", "error")
+            return render_template("login.html"), 429
         row = db().execute("SELECT * FROM users WHERE username=?", (request.form.get("username", ""),)).fetchone()
         if row and check_password_hash(row["password_hash"], request.form.get("password", "")):
+            with login_attempts_lock:
+                login_attempts.pop(client, None)
             session.clear()
             session["user_id"] = row["id"]
             session["username"] = row["username"]
             session.permanent = True
             return redirect(url_for("index"))
+        with login_attempts_lock:
+            login_attempts.setdefault(client, []).append(current)
+        app.logger.warning("Failed login attempt from %s", client)
         flash("Anmeldung fehlgeschlagen.", "error")
     return render_template("login.html")
 
@@ -472,8 +492,11 @@ def backup():
         return render_template("backup.html")
     try:
         payload = json.loads(request.form.get("payload", "{}"))
-        if payload.get("format") != "network-monitor-definitions" or payload.get("version") != 1:
+        if not isinstance(payload, dict) or payload.get("format") != "network-monitor-definitions" or payload.get("version") != 1:
             raise ValueError("Unbekanntes Exportformat.")
+        for key in ("sites", "devices", "checks"):
+            if not isinstance(payload.get(key, []), list) or len(payload.get(key, [])) > 200:
+                raise ValueError(f"Ungültige oder zu große Importliste: {key}.")
         selected_sites = {int(x) for x in request.form.getlist("site")}
         selected_devices = {int(x) for x in request.form.getlist("device")}
         selected_checks = {int(x) for x in request.form.getlist("check")}
@@ -524,6 +547,17 @@ def events():
 @app.context_processor
 def inject_globals():
     return {"current_user": session.get("username")}
+
+
+@app.after_request
+def add_security_headers(response):
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "same-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if app.config["SESSION_COOKIE_SECURE"]:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+    return response
 
 
 @app.before_request
