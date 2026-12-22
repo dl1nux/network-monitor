@@ -26,20 +26,23 @@ Ein schlankes, selbst gehostetes Monitoring für Netzwerke und Linux-Dienste. Ge
 
 ## Schnellinstallation
 
-Repository herunterladen und in das Projektverzeichnis wechseln:
+### Installation in einem Schritt
+
+Auf einem unterstützten Linux-System mit systemd genügt dieser Befehl:
 
 ```bash
-git clone https://github.com/dl1nux/network-monitor.git
-cd network-monitor
+curl -fsSL https://raw.githubusercontent.com/dl1nux/network-monitor/main/install.sh | sudo bash
 ```
 
-Installationsskript ausführen. Es erstellt eine Python-Umgebung, installiert die Abhängigkeiten, richtet einen eigenen Systembenutzer ein und installiert eine systemd-Service-Datei:
+Das Skript installiert die benötigten Pakete, lädt das Projekt nach `/opt/network-monitor`, richtet einen eigenen Dienstbenutzer und eine Python-Umgebung ein und aktiviert den systemd-Dienst. Unterstützt werden Paketmanager auf Debian/Raspberry Pi OS, Fedora/RHEL sowie Arch Linux.
 
-```bash
-sudo bash install.sh
-```
+Nach der Installation:
 
-Das Installationsskript bindet die Webanwendung standardmäßig an `0.0.0.0:8080`. Dadurch ist die Weboberfläche von allen Geräten erreichbar, die den Server im Netzwerk erreichen können: `http://<IP-DES-SERVERS>:8080`. Beim ersten Start wirst du aufgefordert, ein Administratorkonto anzulegen. Verwende dafür ein langes, nur hier genutztes Passwort. **Achtung:** Direkter HTTP-Zugriff ist unverschlüsselt. Für nicht vollständig vertrauenswürdige Netze (insbesondere HAMNET) wird HTTPS über einen Reverse Proxy empfohlen.
+1. Ermittle die IP-Adresse des Servers mit `hostname -I`.
+2. Öffne auf einem anderen Gerät im selben Netzwerk `http://SERVER-IP:8080`.
+3. Lege beim ersten Aufruf das Administratorkonto mit einem langen, nur hier verwendeten Passwort an.
+
+Die Anwendung lauscht standardmäßig auf allen Netzwerkschnittstellen (`0.0.0.0:8080)). Stelle sicher, dass eine eventuell aktive Firewall den TCP-Port 8080 aus deinem gewünschten Netzwerk zulässt. **Achtung:** Dieser direkte Zugriff verwendet unverschlüsseltes HTTP. Für nicht vollständig vertrauenswürdige Netze (insbesondere HAMNET) nutze stattdessen HTTPS über einen Reverse Proxy (siehe unten).
 
 Nützliche Befehle:
 
@@ -140,6 +143,14 @@ sudo apt update
 sudo apt install -y caddy
 ```
 
+Öffne zunächst die Caddy-Konfiguration:
+
+```bash
+sudo nano /etc/caddy/Caddyfile
+```
+
+Ersetze den vorhandenen Inhalt mit einer der folgenden Varianten und speichere die Datei.
+
 ### 2. Zertifikatsvariante wählen
 
 **Variante A – öffentlich validierter Zertifikatsname (Let's Encrypt)**
@@ -169,12 +180,23 @@ https://monitor.<dein-hamnet-dns-name> {
 
 Alternativ kann als Adresse eine feste IP verwendet werden, z. B. `https://192.0.2.20`; trage dann genau diese IP im Caddyfile ein. Verwende eine tatsächlich für deinen Standort konfigurierte Adresse.
 
-Nach dem Speichern der Konfiguration:
+Nach dem Speichern der Konfiguration muss die Anwendung für den Proxy-Betrieb lokal gebunden sein. Setze dazu in `/etc/network-monitor/network-monitor.env`:
+
+```ini
+NM_HOST=127.0.0.1
+NM_PORT=8080
+NM_COOKIE_SECURE=1
+```
+
+Starte anschließend beide Dienste neu bzw. lade Caddy neu:
 
 ```bash
+sudo systemctl restart network-monitor
 sudo systemctl reload caddy
 sudo systemctl status caddy
 ```
+
+Gib in der Firewall nur den benötigten Zugriff auf TCP-Port 443 frei (bei Let's Encrypt zusätzlich je nach Validierung Port 80). Port 8080 muss nicht aus dem Netzwerk erreichbar sein.
 
 Das lokale Root-Zertifikat liegt bei der Paketinstallation üblicherweise hier:
 
@@ -186,28 +208,7 @@ Das lokale Root-Zertifikat liegt bei der Paketinstallation üblicherweise hier:
 
 ### 3. Sichere Cookies aktivieren
 
-Sobald HTTPS über Caddy funktioniert, aktiviere das Secure-Flag für Sitzungs-Cookies:
-
-```bash
-sudo nano /etc/network-monitor/network-monitor.env
-```
-
-Setze bzw. ergänze:
-
-```ini
-NM_COOKIE_SECURE=1
-NM_HOST=127.0.0.1
-NM_PORT=8080
-```
-
-Danach beide Dienste neu starten:
-
-```bash
-sudo systemctl restart network-monitor
-sudo systemctl reload caddy
-```
-
-Rufe die Anwendung ab jetzt ausschließlich über `https://...` auf. Bei aktivem Secure-Cookie funktioniert eine Anmeldung über unverschlüsseltes HTTP absichtlich nicht. HTTP-Port 8080 bleibt bei `NM_HOST=127.0.0.1` nur lokal erreichbar; im HAMNET müssen nur die benötigten HTTPS-/gegebenenfalls HTTP-Validierungsports des Reverse Proxys freigegeben werden.
+Rufe die Anwendung danach ausschließlich über `https://...` auf. Bei aktivem Secure-Cookie funktioniert eine Anmeldung über unverschlüsseltes HTTP absichtlich nicht. HTTP-Port 8080 bleibt bei `NM_HOST=127.0.0.1` nur lokal erreichbar.
 
 ### 4. Erneuerung prüfen
 
