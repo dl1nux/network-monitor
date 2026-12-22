@@ -31,7 +31,7 @@ Ein schlankes, selbst gehostetes Monitoring für Netzwerke und Linux-Dienste. Ge
 Auf einem unterstützten Linux-System mit systemd genügt dieser Befehl:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/dl1nux/network-monitor/main/install.sh | sudo bash
+curl -fsSLo /tmp/network-monitor-install.sh https://raw.githubusercontent.com/dl1nux/network-monitor/main/install.sh && sudo bash /tmp/network-monitor-install.sh && rm /tmp/network-monitor-install.sh
 ```
 
 Das Skript installiert die benötigten Pakete, lädt das Projekt nach `/opt/network-monitor`, richtet einen eigenen Dienstbenutzer und eine Python-Umgebung ein und aktiviert den systemd-Dienst. Unterstützt werden Paketmanager auf Debian/Raspberry Pi OS, Fedora/RHEL sowie Arch Linux.
@@ -42,7 +42,7 @@ Nach der Installation:
 2. Öffne auf einem anderen Gerät im selben Netzwerk `http://SERVER-IP:8080`.
 3. Lege beim ersten Aufruf das Administratorkonto mit einem langen, nur hier verwendeten Passwort an.
 
-Die Anwendung lauscht standardmäßig auf allen Netzwerkschnittstellen (`0.0.0.0:8080)). Stelle sicher, dass eine eventuell aktive Firewall den TCP-Port 8080 aus deinem gewünschten Netzwerk zulässt. **Achtung:** Dieser direkte Zugriff verwendet unverschlüsseltes HTTP. Für nicht vollständig vertrauenswürdige Netze (insbesondere HAMNET) nutze stattdessen HTTPS über einen Reverse Proxy (siehe unten).
+Die Anwendung lauscht standardmäßig auf allen Netzwerkschnittstellen (`0.0.0.0:8080`). Stelle sicher, dass eine eventuell aktive Firewall den TCP-Port 8080 aus deinem gewünschten Netzwerk zulässt. **Achtung:** Dieser direkte Zugriff verwendet unverschlüsseltes HTTP. Für nicht vollständig vertrauenswürdige Netze (insbesondere HAMNET) nutze stattdessen HTTPS über einen Reverse Proxy (siehe unten).
 
 Nützliche Befehle:
 
