@@ -134,14 +134,27 @@ sudo systemctl restart network-monitor
 
 ## Aktualisierung
 
-Vor einer Aktualisierung solltest du die Datenbank sichern. Anschließend kannst du die Anwendung wie folgt aktualisieren:
+Die Anwendung kann direkt über die Weboberfläche aktualisiert werden:
+
+1. Melde dich als Administrator an.
+2. Öffne **Aktualisierung** in der oberen Navigation.
+3. Klicke auf **Jetzt auf GitHub aktualisieren**.
+4. Warte, bis die neue Version installiert und die Anwendung automatisch neu gestartet wurde.
+
+Die Update-Funktion prüft ausschließlich das offizielle Repository `dl1nux/network-monitor` und den Branch `main`. Sie bricht ab, wenn lokale Änderungen im Installationsverzeichnis vorhanden sind. Vor dem Einspielen wird – sofern die Datenbankdatei existiert – eine SQLite-Sicherung im Datenbankverzeichnis angelegt. Anschließend werden die GitHub-Änderungen per Fast-Forward übernommen, Python-Abhängigkeiten aktualisiert und die Anwendung auf Syntaxfehler geprüft. Bei einem Fehler nach dem Einspielen wird versucht, den vorherigen Git-Stand wiederherzustellen.
+
+Während des Neustarts ist die Weboberfläche kurzzeitig nicht erreichbar. Die Datenbank und die Konfiguration unter `/var/lib/network-monitor` beziehungsweise `/etc/network-monitor` bleiben erhalten.
+
+Alternativ ist weiterhin eine manuelle Aktualisierung per SSH möglich:
 
 ```bash
 cd /opt/network-monitor
-sudo -u network-monitor git pull --ff-only
+sudo -u network-monitor git pull --ff-only origin main
 sudo -u network-monitor /opt/network-monitor/venv/bin/pip install -r requirements.txt
 sudo systemctl restart network-monitor
 ```
+
+**Hinweis:** Die Update-Funktion führt Programmcode aus dem öffentlichen GitHub-Repository mit den Rechten des Dienstbenutzers aus. Aktualisiere daher nur aus dem offiziellen Projekt-Repository und sichere deine Daten regelmäßig.
 
 ## Entwicklung
 
