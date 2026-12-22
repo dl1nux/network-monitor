@@ -39,15 +39,7 @@ Installationsskript ausführen. Es erstellt eine Python-Umgebung, installiert di
 sudo bash install.sh
 ```
 
-Das Installationsskript zeigt anschließend die lokale URL und die wichtigsten Befehle zur Dienstverwaltung an. Standardmäßig ist die Weboberfläche auf Port **8080** an allen Netzwerkschnittstellen erreichbar.
-
-Öffne im Browser:
-
-```text
-http://<IP-DES-MONITORING-RECHNERS>:8080
-```
-
-Beim ersten Start wirst du aufgefordert, ein Administratorkonto anzulegen. Verwende dafür ein langes, nur hier genutztes Passwort.
+Das Installationsskript bindet die Webanwendung standardmäßig nur an `127.0.0.1:8080`. Sie ist damit nicht direkt aus dem HAMNET erreichbar. Für den Zugriff von anderen Rechnern richtest du einen Reverse Proxy ein (siehe **HTTPS einrichten**). Beim ersten Start wirst du aufgefordert, ein Administratorkonto anzulegen. Verwende dafür ein langes, nur hier genutztes Passwort.
 
 Nützliche Befehle:
 
@@ -102,10 +94,11 @@ Bewahre Sicherungskopien an einem sicheren Ort auf. Der Export enthält Namen, A
 
 ## Sicherheitshinweise
 
-- Bei der Ersteinrichtung wird der erste Administrator angelegt. Stelle Port 8080 nicht direkt ins öffentliche Internet.
-- Verwende ein VPN oder ein vertrauenswürdiges lokales Netzwerk. Für den Fernzugriff sollte die Anwendung hinter einem Reverse Proxy mit HTTPS betrieben werden.
-- Passwörter werden mit dem sicheren Passwort-Hashing-Verfahren von Werkzeug gespeichert.
-- Für Formulare ist CSRF-Schutz aktiviert. Sitzungs-Cookies sind mit HTTP-only und SameSite=Lax konfiguriert.
+- Bei der Ersteinrichtung wird der erste Administrator angelegt. Dashboard und sämtliche Verwaltungsfunktionen sind ausschließlich nach Login erreichbar.
+- Die Anwendung bindet bei Neuinstallation nur an `127.0.0.1`; Port 8080 nicht direkt im HAMNET freigeben. Für Zugriffe von anderen Rechnern einen Reverse Proxy mit HTTPS verwenden.
+- Fehlgeschlagene Anmeldungen werden je Client-IP begrenzt (maximal fünf Versuche innerhalb von 15 Minuten); Ereignisse werden protokolliert. Das Limit liegt im Prozessspeicher und wird bei einem Neustart zurückgesetzt.
+- Passwörter werden mit Werkzeug gehasht. CSRF-Schutz ist aktiviert. Sitzungs-Cookies sind HTTP-only und SameSite=Lax; `Secure` wird mit `NM_COOKIE_SECURE=1` eingeschaltet.
+- Zusätzliche HTTP-Sicherheitsheader und ein Größenlimit von 1 MiB für Requests sind aktiviert. JSON-Importlisten sind auf jeweils 200 Einträge begrenzt.
 - SSH-Prüfungen verwenden OpenSSH im Batch-Modus und behalten die Host-Schlüsselprüfung bei. Verwende schlüsselbasierte Anmeldung und Benutzer mit möglichst wenigen Rechten.
 - Die Anwendung startet keine Dienste automatisch neu und nimmt keine Änderungen an überwachten Servern vor.
 - Sichere die Verzeichnisse `/var/lib/network-monitor` und `/etc/network-monitor/network-monitor.env` geschützt.
@@ -120,8 +113,9 @@ Das Installationsskript erstellt die Datei:
 
 Wichtige Einstellungen:
 
-- `NM_HOST`: Netzwerkadresse, an die der Webserver gebunden wird (Standard: `0.0.0.0`).
-- `NM_PORT`: HTTP-Port (Standard: `8080`).
+- `NM_HOST`: Netzwerkadresse, an die der Webserver gebunden wird (Installationsstandard: `127.0.0.1`; nur für gezielte Sonderfälle ändern).
+- `NM_PORT`: HTTP-Port (Standard: `8080`, intern hinter dem Reverse Proxy).
+- `NM_COOKIE_SECURE`: auf `1` setzen, sobald HTTPS am Reverse Proxy aktiv ist; dann werden sichere Cookies und HSTS aktiviert (Standard: `0`).
 - `NM_SECRET_KEY`: geheimer Schlüssel für Flask-Sitzungen (wird vom Installationsskript erzeugt).
 - `NM_DATABASE`: Pfad zur SQLite-Datenbank (Standard: `/var/lib/network-monitor/network-monitor.sqlite3`).
 - `NM_POLL_SECONDS`: Takt des Hintergrund-Planers in Sekunden (Standard: `5`).
@@ -131,6 +125,93 @@ Nach Änderungen an den Umgebungsvariablen muss der Dienst neu gestartet werden:
 ```bash
 sudo systemctl restart network-monitor
 ```
+
+## HTTPS einrichten (optional, empfohlen)
+
+Die Anwendung selbst spricht intern weiterhin HTTP auf `127.0.0.1:8080). Ein Reverse Proxy übernimmt HTTPS und leitet Anfragen lokal weiter. **Caddy** ist dafür besonders einfach: Es kann Zertifikate automatisch beziehen und erneuern.
+
+### 1. Caddy installieren (Debian / Raspberry Pi OS)
+
+```bash
+sudo apt install -y debian-keyring debian-archive-keyring apt-transport-https curl
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list
+sudo apt update
+sudo apt install -y caddy
+```
+
+### 2. Zertifikatsvariante wählen
+
+**Variante A – öffentlich validierter Zertifikatsname (Let's Encrypt)**
+
+Voraussetzungen: Du besitzt einen Domainnamen, dessen DNS auf den Server zeigt, und der Server ist für die ACME-Prüfung von außen erreichbar. Für die übliche HTTP-/TLS-Prüfung müssen TCP-Port 80 und 443 von den Validierungsservern erreichbar sein. Das ist bei einem ausschließlich im HAMNET erreichbaren Server normalerweise nicht gegeben. Wenn diese Voraussetzungen erfüllt sind, genügt folgende Caddy-Konfiguration; Caddy beschafft und erneuert das Zertifikat automatisch:
+
+```caddyfile
+monitor.example.org {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+Ersetze `monitor.example.org` durch deinen echten Hostnamen. DNS und Firewall müssen passend eingerichtet sein.
+
+**Variante B – nur HAMNET / internes Zertifikat**
+
+Wenn der Server nicht aus dem öffentlichen Internet erreichbar ist, kann Caddy eine eigene lokale Zertifizierungsstelle verwenden. Das Zertifikat wird automatisch verwaltet und erneuert, ist auf Clients aber erst vertrauenswürdig, nachdem du das Caddy-Root-Zertifikat dort als vertrauenswürdige CA installiert hast.
+
+Beispiel mit einem HAMNET-DNS-Namen:
+
+```caddyfile
+https://monitor.<dein-hamnet-dns-name> {
+    tls internal
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+Alternativ kann als Adresse eine feste IP verwendet werden, z. B. `https://192.0.2.20`; trage dann genau diese IP im Caddyfile ein. Verwende eine tatsächlich für deinen Standort konfigurierte Adresse.
+
+Nach dem Speichern der Konfiguration:
+
+```bash
+sudo systemctl reload caddy
+sudo systemctl status caddy
+```
+
+Das lokale Root-Zertifikat liegt bei der Paketinstallation üblicherweise hier:
+
+```text
+/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt
+```
+
+Übertrage nur das öffentliche `root.crt` sicher auf die zugreifenden Clients und installiere es dort als vertrauenswürdige Stammzertifizierungsstelle. **Niemals** den privaten Schlüssel aus dem Caddy-Datenverzeichnis verteilen. Caddy muss Schreibzugriff auf sein Datenverzeichnis behalten; sichere dieses Verzeichnis entsprechend.
+
+### 3. Sichere Cookies aktivieren
+
+Sobald HTTPS über Caddy funktioniert, aktiviere das Secure-Flag für Sitzungs-Cookies:
+
+```bash
+sudo nano /etc/network-monitor/network-monitor.env
+```
+
+Setze bzw. ergänze:
+
+```ini
+NM_COOKIE_SECURE=1
+NM_HOST=127.0.0.1
+NM_PORT=8080
+```
+
+Danach beide Dienste neu starten:
+
+```bash
+sudo systemctl restart network-monitor
+sudo systemctl reload caddy
+```
+
+Rufe die Anwendung ab jetzt ausschließlich über `https://...` auf. Bei aktivem Secure-Cookie funktioniert eine Anmeldung über unverschlüsseltes HTTP absichtlich nicht. HTTP-Port 8080 bleibt nur lokal erreichbar; im HAMNET müssen nur die benötigten HTTPS-/gegebenenfalls HTTP-Validierungsports des Reverse Proxys freigegeben werden.
+
+### 4. Erneuerung prüfen
+
+Caddy erneuert verwaltete Zertifikate automatisch. Der Caddy-Dienst muss dafür laufen und sein Datenverzeichnis behalten. Bei Let's Encrypt müssen die Validierungsbedingungen auch zum Erneuerungszeitpunkt erfüllt sein. Bei `tls internal` erfolgt die Erneuerung lokal; die Clients müssen weiterhin der Caddy-Root-CA vertrauen.
 
 ## Aktualisierung
 
