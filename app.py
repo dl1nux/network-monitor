@@ -410,6 +410,32 @@ def read_update_metadata(key, default=""):
         conn.close()
 
 
+def recover_last_update_metadata():
+    """Versucht, einen vor Einführung der Update-Historie erfolgten Fast-Forward nachzutragen."""
+    existing = read_update_metadata("update_last_success_at")
+    if existing:
+        return existing, read_update_metadata("update_last_success_commit")
+    try:
+        log = run_update_command(
+            ["git", "reflog", "-n", "50", "--date=iso", "--format=%gD%x09%gs"],
+            timeout=10,
+        )
+        for line in log.splitlines():
+            selector, _, subject = line.partition("\\t")
+            if "merge FETCH_HEAD: Fast-forward" not in subject:
+                continue
+            stamp = selector.rsplit("{", 1)[-1].rstrip("}")
+            parsed = datetime.fromisoformat(stamp)
+            recovered_at = parsed.astimezone(timezone.utc).isoformat(timespec="seconds")
+            commit = run_update_command(["git", "rev-parse", "HEAD"], timeout=10)
+            update_metadata("update_last_success_at", recovered_at)
+            update_metadata("update_last_success_commit", commit)
+            return recovered_at, commit
+    except Exception:
+        app.logger.info("Keine frühere Update-Zeit aus dem Git-Reflog rekonstruierbar", exc_info=True)
+    return "", ""
+
+
 def github_main_commit():
     result = subprocess.run(
         ["git", "ls-remote", "https://github.com/dl1nux/network-monitor.git", "refs/heads/main"],
@@ -520,8 +546,7 @@ def update():
         version_relation = "aktuell" if installed_full == available_full else "update"
     else:
         version_relation = "unbekannt"
-    last_success_at = read_update_metadata("update_last_success_at")
-    last_success_commit = read_update_metadata("update_last_success_commit")
+    last_success_at, last_success_commit = recover_last_update_metadata()
     return render_template(
         "update.html", status=update_status, installed_commit=installed_commit,
         available_commit=available_commit, version_relation=version_relation,
