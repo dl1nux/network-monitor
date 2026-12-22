@@ -118,7 +118,8 @@ def telegram_send(text, buttons=None):
 
 def run_check(check):
     if check["check_type"] == "ping":
-        command = ["ping", "-c", "1", "-W", "2", "--", check["target"]]
+        # Ping-Prüfungen verwenden immer die am Gerät hinterlegte Adresse.
+        command = ["ping", "-c", "1", "-W", "2", "--", check["device_address"]]
     else:
         host = check["ssh_host"] or check["device_address"]
         port = str(check["ssh_port"] or 22)
