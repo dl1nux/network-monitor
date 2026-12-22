@@ -362,7 +362,7 @@ def device_new():
                       request.form.get("device_type", "other"), request.form.get("notes", "")))
         db().commit()
         return redirect(url_for("index"))
-    return render_template("device_form.html", sites=sites)
+    return render_template("device_form.html", sites=sites, selected_site_id=request.args.get("site_id", type=int))
 
 
 @app.route("/devices/<int:device_id>/edit", methods=["GET", "POST"])
@@ -409,7 +409,7 @@ def check_new():
                max(1, int(request.form.get("failure_threshold", 3)))))
             db().commit()
             return redirect(url_for("index"))
-    return render_template("check_form.html", devices=devices)
+    return render_template("check_form.html", devices=devices, selected_device_id=request.args.get("device_id", type=int))
 
 
 @app.route("/checks/<int:check_id>/edit", methods=["GET", "POST"])
