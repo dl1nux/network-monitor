@@ -6,6 +6,7 @@ import secrets
 import shlex
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 from datetime import datetime, timezone
@@ -35,6 +36,8 @@ CSRFProtect(app)
 scheduler = BackgroundScheduler(daemon=True)
 telegram_offset = 0
 telegram_lock = threading.Lock()
+update_lock = threading.Lock()
+update_status = {"state": "bereit", "message": "Noch keine Aktualisierung ausgeführt.", "started_at": ""}
 
 
 def now():
@@ -353,6 +356,90 @@ def settings():
         return redirect(url_for("settings"))
     return render_template("settings.html", token=setting("telegram_token"), chat=setting("telegram_chat_id"),
                            allowed=setting("telegram_allowed_users"))
+
+
+def run_update_command(args, timeout=300):
+    result = subprocess.run(
+        args, cwd=APP_DIR, capture_output=True, text=True, timeout=timeout,
+        check=False, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    )
+    if result.returncode:
+        detail = (result.stderr or result.stdout or "Unbekannter Fehler").strip()
+        raise RuntimeError(detail[-3000:])
+    return result.stdout.strip()
+
+
+def update_worker():
+    global update_status
+    old_commit = ""
+    updated = False
+    try:
+        update_status = {"state": "läuft", "message": "GitHub-Version wird geprüft …", "started_at": now()}
+        remote = run_update_command(["git", "remote", "get-url", "origin"], timeout=15).rstrip("/")
+        if remote not in ("https://github.com/dl1nux/network-monitor.git", "https://github.com/dl1nux/network-monitor"):
+            raise RuntimeError("Das konfigurierte Git-Repository stimmt nicht mit dem offiziellen Projekt-Repository überein.")
+        branch = run_update_command(["git", "branch", "--show-current"], timeout=15)
+        if branch != "main":
+            raise RuntimeError("Automatische Aktualisierungen sind nur für den Branch main aktiviert.")
+        changes = run_update_command(["git", "status", "--porcelain"], timeout=15)
+        if changes:
+            raise RuntimeError("Im Installationsverzeichnis liegen lokale Änderungen. Bitte sichere oder entferne sie zuerst.")
+        old_commit = run_update_command(["git", "rev-parse", "HEAD"], timeout=15)
+        update_status["message"] = "Suche nach neuen Commits auf GitHub …"
+        run_update_command(["git", "fetch", "--prune", "origin", "main"], timeout=120)
+        new_commit = run_update_command(["git", "rev-parse", "FETCH_HEAD"], timeout=15)
+        if new_commit == old_commit:
+            update_status = {"state": "aktuell", "message": "Die installierte Version ist bereits auf dem neuesten Stand.", "started_at": update_status["started_at"]}
+            return
+
+        update_status["message"] = "Sichere die Datenbank und lade die neue Version …"
+        database = Path(DB_PATH)
+        if database.exists():
+            backup_path = database.with_name(database.name + ".vor-update-" + datetime.now().strftime("%Y%m%d-%H%M%S") + ".bak")
+            source = sqlite3.connect(str(database), timeout=30)
+            target = sqlite3.connect(str(backup_path), timeout=30)
+            try:
+                source.backup(target)
+            finally:
+                target.close()
+                source.close()
+
+        run_update_command(["git", "merge", "--ff-only", "FETCH_HEAD"], timeout=120)
+        updated = True
+        update_status["message"] = "Python-Abhängigkeiten werden aktualisiert …"
+        run_update_command([str(APP_DIR / "venv" / "bin" / "pip"), "install", "-r", str(APP_DIR / "requirements.txt")], timeout=300)
+        run_update_command([str(APP_DIR / "venv" / "bin" / "python"), "-m", "py_compile", str(APP_DIR / "app.py")], timeout=60)
+        update_status = {"state": "neustart", "message": "Aktualisierung erfolgreich. Die Anwendung wird mit der neuen Version neu gestartet …", "started_at": update_status["started_at"]}
+        os.execv(sys.executable, [sys.executable, str(APP_DIR / "app.py")])
+    except Exception as exc:
+        if updated and old_commit:
+            try:
+                run_update_command(["git", "reset", "--hard", old_commit], timeout=60)
+                run_update_command([str(APP_DIR / "venv" / "bin" / "pip"), "install", "-r", str(APP_DIR / "requirements.txt")], timeout=300)
+            except Exception:
+                app.logger.exception("Rollback der Aktualisierung fehlgeschlagen")
+        app.logger.exception("Aktualisierung fehlgeschlagen")
+        update_status = {"state": "fehler", "message": str(exc), "started_at": update_status.get("started_at", "")}
+    finally:
+        update_lock.release()
+
+
+@app.route("/update", methods=["GET", "POST"])
+@logged_in
+def update():
+    if request.method == "POST":
+        if update_lock.acquire(blocking=False):
+            update_status.update({"state": "wartet", "message": "Aktualisierung wird vorbereitet …", "started_at": now()})
+            threading.Thread(target=update_worker, name="github-update", daemon=True).start()
+            flash("Die Aktualisierung wurde gestartet. Die Seite zeigt den Fortschritt an.", "success")
+        else:
+            flash("Eine Aktualisierung läuft bereits.", "error")
+        return redirect(url_for("update"))
+    try:
+        installed_commit = run_update_command(["git", "rev-parse", "--short", "HEAD"], timeout=10)
+    except Exception:
+        installed_commit = "unbekannt"
+    return render_template("update.html", status=update_status, installed_commit=installed_commit)
 
 
 @app.get("/backup/export")
