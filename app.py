@@ -13,12 +13,14 @@ from functools import wraps
 from pathlib import Path
 
 import requests
+from dotenv import load_dotenv
 from apscheduler.schedulers.background import BackgroundScheduler
 from flask import Flask, flash, g, jsonify, redirect, render_template, request, session, url_for
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash, generate_password_hash
 
 APP_DIR = Path(__file__).resolve().parent
+load_dotenv(APP_DIR / ".env")
 DB_PATH = os.environ.get("NM_DATABASE", str(APP_DIR / "network-monitor.sqlite3"))
 POLL_SECONDS = max(3, int(os.environ.get("NM_POLL_SECONDS", "5")))
 app = Flask(__name__)
@@ -108,7 +110,7 @@ def telegram_send(text, buttons=None):
 
 def run_check(check):
     if check["check_type"] == "ping":
-        command = ["ping", "-c", "1", "-W", "2", check["target"]]
+        command = ["ping", "-c", "1", "-W", "2", "--", check["target"]]
     else:
         host = check["ssh_host"] or check["target"]
         port = str(check["ssh_port"] or 22)
