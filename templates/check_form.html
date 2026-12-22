@@ -7,7 +7,7 @@
   {% else %}
     <form method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <label>Gerät<select name="device_id" id="device_id">{% for d in devices %}<option value="{{ d.id }}" data-address="{{ d.address }}" {% if check and check.device_id == d.id %}selected{% endif %}>{{ d.site_name }} / {{ d.name }} ({{ d.address }})</option>{% endfor %}</select></label>
+      <label>Gerät<select name="device_id" id="device_id">{% for d in devices %}<option value="{{ d.id }}" data-address="{{ d.address }}" {% if (check and check.device_id == d.id) or (not check and selected_device_id == d.id) %}selected{% endif %}>{{ d.site_name }} / {{ d.name }} ({{ d.address }})</option>{% endfor %}</select></label>
       <label>Name der Prüfung<input name="name" value="{{ check.name if check else '' }}" placeholder="Ping / nginx.service" required></label>
       <label>Prüftyp<select name="check_type" id="check_type"><option value="ping" {% if check and check.check_type == 'ping' %}selected{% endif %}>Ping (ICMP)</option><option value="systemd" {% if check and check.check_type == 'systemd' %}selected{% endif %}>systemd-Dienst über SSH</option></select></label>
       <div id="target_group"><label>Ziel / Unit-Name<input name="target" id="target" value="{{ check.target if check else '' }}" placeholder="z. B. nginx.service"></label></div>
