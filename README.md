@@ -39,7 +39,7 @@ Installationsskript ausführen. Es erstellt eine Python-Umgebung, installiert di
 sudo bash install.sh
 ```
 
-Das Installationsskript bindet die Webanwendung standardmäßig nur an `127.0.0.1:8080`. Sie ist damit nicht direkt aus dem HAMNET erreichbar. Für den Zugriff von anderen Rechnern richtest du einen Reverse Proxy ein (siehe **HTTPS einrichten**). Beim ersten Start wirst du aufgefordert, ein Administratorkonto anzulegen. Verwende dafür ein langes, nur hier genutztes Passwort.
+Das Installationsskript bindet die Webanwendung standardmäßig an `0.0.0.0:8080`. Dadurch ist die Weboberfläche von allen Geräten erreichbar, die den Server im Netzwerk erreichen können: `http://<IP-DES-SERVERS>:8080`. Beim ersten Start wirst du aufgefordert, ein Administratorkonto anzulegen. Verwende dafür ein langes, nur hier genutztes Passwort. **Achtung:** Direkter HTTP-Zugriff ist unverschlüsselt. Für nicht vollständig vertrauenswürdige Netze (insbesondere HAMNET) wird HTTPS über einen Reverse Proxy empfohlen.
 
 Nützliche Befehle:
 
@@ -95,7 +95,7 @@ Bewahre Sicherungskopien an einem sicheren Ort auf. Der Export enthält Namen, A
 ## Sicherheitshinweise
 
 - Bei der Ersteinrichtung wird der erste Administrator angelegt. Dashboard und sämtliche Verwaltungsfunktionen sind ausschließlich nach Login erreichbar.
-- Die Anwendung bindet bei Neuinstallation nur an `127.0.0.1`; Port 8080 nicht direkt im HAMNET freigeben. Für Zugriffe von anderen Rechnern einen Reverse Proxy mit HTTPS verwenden.
+- Bei Neuinstallation bindet die Anwendung an `0.0.0.0:8080` und ist damit netzwerkweit erreichbar. HTTP auf Port 8080 ist unverschlüsselt; in nicht vertrauenswürdigen Netzen sollte der Zugriff über einen HTTPS-Reverse-Proxy erfolgen. In diesem Proxy-Betrieb die Anwendung auf `127.0.0.1` begrenzen und Port 8080 nicht im Netzwerk freigeben.
 - Fehlgeschlagene Anmeldungen werden je Client-IP begrenzt (maximal fünf Versuche innerhalb von 15 Minuten); Ereignisse werden protokolliert. Das Limit liegt im Prozessspeicher und wird bei einem Neustart zurückgesetzt.
 - Passwörter werden mit Werkzeug gehasht. CSRF-Schutz ist aktiviert. Sitzungs-Cookies sind HTTP-only und SameSite=Lax; `Secure` wird mit `NM_COOKIE_SECURE=1` eingeschaltet.
 - Zusätzliche HTTP-Sicherheitsheader und ein Größenlimit von 1 MiB für Requests sind aktiviert. JSON-Importlisten sind auf jeweils 200 Einträge begrenzt.
@@ -113,7 +113,7 @@ Das Installationsskript erstellt die Datei:
 
 Wichtige Einstellungen:
 
-- `NM_HOST`: Netzwerkadresse, an die der Webserver gebunden wird (Installationsstandard: `127.0.0.1`; nur für gezielte Sonderfälle ändern).
+- `NM_HOST`: Netzwerkadresse, an die der Webserver gebunden wird (Installationsstandard: `0.0.0.0` für Zugriff aus dem gesamten Netzwerk; für Reverse-Proxy-Betrieb auf `127.0.0.1` setzen).
 - `NM_PORT`: HTTP-Port (Standard: `8080`, intern hinter dem Reverse Proxy).
 - `NM_COOKIE_SECURE`: auf `1` setzen, sobald HTTPS am Reverse Proxy aktiv ist; dann werden sichere Cookies und HSTS aktiviert (Standard: `0`).
 - `NM_SECRET_KEY`: geheimer Schlüssel für Flask-Sitzungen (wird vom Installationsskript erzeugt).
@@ -128,7 +128,7 @@ sudo systemctl restart network-monitor
 
 ## HTTPS einrichten (optional, empfohlen)
 
-Die Anwendung selbst spricht intern weiterhin HTTP auf `127.0.0.1:8080). Ein Reverse Proxy übernimmt HTTPS und leitet Anfragen lokal weiter. **Caddy** ist dafür besonders einfach: Es kann Zertifikate automatisch beziehen und erneuern.
+Für den HTTPS-Betrieb bindet die Anwendung nur lokal an `127.0.0.1:8080`; ein Reverse Proxy übernimmt HTTPS und leitet Anfragen lokal weiter. **Caddy** ist dafür besonders einfach: Es kann Zertifikate automatisch beziehen und erneuern.
 
 ### 1. Caddy installieren (Debian / Raspberry Pi OS)
 
@@ -207,7 +207,7 @@ sudo systemctl restart network-monitor
 sudo systemctl reload caddy
 ```
 
-Rufe die Anwendung ab jetzt ausschließlich über `https://...` auf. Bei aktivem Secure-Cookie funktioniert eine Anmeldung über unverschlüsseltes HTTP absichtlich nicht. HTTP-Port 8080 bleibt nur lokal erreichbar; im HAMNET müssen nur die benötigten HTTPS-/gegebenenfalls HTTP-Validierungsports des Reverse Proxys freigegeben werden.
+Rufe die Anwendung ab jetzt ausschließlich über `https://...` auf. Bei aktivem Secure-Cookie funktioniert eine Anmeldung über unverschlüsseltes HTTP absichtlich nicht. HTTP-Port 8080 bleibt bei `NM_HOST=127.0.0.1` nur lokal erreichbar; im HAMNET müssen nur die benötigten HTTPS-/gegebenenfalls HTTP-Validierungsports des Reverse Proxys freigegeben werden.
 
 ### 4. Erneuerung prüfen
 
