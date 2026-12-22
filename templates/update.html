@@ -2,12 +2,33 @@
 {% block content %}
 <section class="panel narrow">
   <h1>Software aktualisieren</h1>
-  <p>Prüft das offizielle GitHub-Repository und installiert verfügbare Änderungen aus dem Branch <code>main</code>.</p>
-  <p><strong>Installierter Commit:</strong> <code>{{ installed_commit }}</code></p>
+  <p>Vergleicht die installierte Version mit dem offiziellen GitHub-Branch <code>main</code>.</p>
+
+  <p><strong>Installierte Version:</strong> <code>{{ installed_commit }}</code></p>
+  <p><strong>Auf GitHub verfügbar:</strong> <code>{{ available_commit }}</code></p>
+  {% if version_relation == "aktuell" %}
+    <p class="status online">Die installierte Version ist aktuell.</p>
+  {% elif version_relation == "update" %}
+    <p class="status warning">Eine neuere Version ist verfügbar.</p>
+  {% elif version_check_error %}
+    <p class="muted">Versionsprüfung nicht möglich: {{ version_check_error }}</p>
+  {% endif %}
+
+  <hr>
+  <h2>Letztes erfolgreiches Update</h2>
+  {% if last_success_at %}
+    <p><strong>Zeitpunkt:</strong> {{ last_success_at }}</p>
+    <p><strong>Installierter Commit danach:</strong> <code>{{ last_success_commit[:7] }}</code></p>
+  {% else %}
+    <p class="muted">Bisher wurde noch kein Update erfolgreich abgeschlossen.</p>
+  {% endif %}
+
+  <hr>
+  <h2>Letzter Updateversuch</h2>
   <p><strong>Status:</strong> {{ status.state }}</p>
   <p>{{ status.message }}</p>
   {% if status.state in ["wartet", "läuft", "neustart"] %}
-    <p class="muted">Die Aktualisierung kann einige Minuten dauern. Lade diese Seite erneut, um den Status zu prüfen.</p>
+    <p class="muted">Die Aktualisierung kann einige Minuten dauern. Diese Seite aktualisiert sich automatisch.</p>
     <meta http-equiv="refresh" content="5">
   {% endif %}
   <form method="post" onsubmit="return confirm('Jetzt nach Updates auf GitHub suchen und diese installieren? Die Anwendung startet danach neu.');">
