@@ -112,7 +112,7 @@ def run_check(check):
     if check["check_type"] == "ping":
         command = ["ping", "-c", "1", "-W", "2", "--", check["target"]]
     else:
-        host = check["ssh_host"] or check["target"]
+        host = check["ssh_host"] or check["device_address"]
         port = str(check["ssh_port"] or 22)
         unit = check["target"]
         # Values are individual argv items; no shell is used locally or remotely.
@@ -142,7 +142,7 @@ def monitor_tick():
     conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
     try:
-        checks = conn.execute("""SELECT c.*,d.name AS device_name,s.name AS site_name
+        checks = conn.execute("""SELECT c.*,d.name AS device_name,d.address AS device_address,s.name AS site_name
           FROM checks c JOIN devices d ON d.id=c.device_id JOIN sites s ON s.id=d.site_id
           WHERE c.enabled=1""").fetchall()
         current = time.time()
@@ -207,7 +207,7 @@ def telegram_poll():
                     if kind == "check":
                         conn = sqlite3.connect(DB_PATH)
                         conn.row_factory = sqlite3.Row
-                        row = conn.execute("SELECT * FROM checks WHERE id=?", (int(raw_id),)).fetchone()
+                        row = conn.execute("SELECT c.*,d.address AS device_address FROM checks c JOIN devices d ON d.id=c.device_id WHERE c.id=?", (int(raw_id),)).fetchone()
                         if row:
                             ok, msg = run_check(row)
                             requests.post(f"https://api.telegram.org/bot{token}/answerCallbackQuery",
