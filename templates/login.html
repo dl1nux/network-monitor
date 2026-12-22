@@ -1,0 +1,1 @@
+{% extends "base.html" %}{% block content %}<section class="panel narrow"><h1>Anmelden</h1><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Benutzername<input name="username" required autofocus></label><label>Passwort<input type="password" name="password" required></label><button>Anmelden</button></form></section>{% endblock %}
