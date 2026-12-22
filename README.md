@@ -1,49 +1,55 @@
 # Network Monitor
 
-A lightweight, self-hosted network and Linux service monitor for Raspberry Pi, x86 Linux PCs and virtual machines.
+Ein schlankes, selbst gehostetes Monitoring für Netzwerke und Linux-Dienste. Geeignet für Raspberry Pi, Linux-PCs mit x86-Prozessor und virtuelle Maschinen.
 
-> **Initial release / MVP:** Flask web UI, site/device/check definitions, ICMP ping and remote systemd checks over SSH, Telegram alert/recovery messages, authenticated administration, and selective JSON import/export.
+> **Erste Version (MVP):** Weboberfläche auf Flask-Basis, Verwaltung von Standorten, Geräten und Prüfungen, ICMP-Ping und Überwachung entfernter systemd-Dienste per SSH, Telegram-Störungs- und Entwarnungsmeldungen, geschützte Administration sowie selektiver JSON-Import und -Export.
 
-## Features
+## Funktionen
 
-- One dashboard for all sites, devices and monitoring checks.
-- Hierarchy: **site → device → one or more checks**.
-- Check types: ICMP ping and remote `systemd` unit state over SSH.
-- Configurable check interval and consecutive-failure threshold.
-- Telegram alerts on a confirmed problem and recovery notifications when the check passes again.
-- Admin login, password hashing, CSRF protection and session cookies.
-- Export definitions to JSON; import with per-site/device/check selection. Import creates new records and does not overwrite existing definitions.
-- SQLite database; no external database server required.
-- Runs as a systemd service on common Linux distributions and Raspberry Pi OS.
+- Zentrales Dashboard für alle Standorte, Geräte und Überwachungsprüfungen.
+- Hierarchische Struktur: **Standort → Gerät → eine oder mehrere Prüfungen**.
+- Unterstützte Prüfarten: ICMP-Ping und Status eines entfernten `systemd`-Dienstes per SSH.
+- Einstellbares Prüfintervall und konfigurierbare Anzahl aufeinanderfolgender Fehlversuche.
+- Telegram-Meldungen bei bestätigten Störungen und automatische Entwarnung, sobald die Prüfung wieder erfolgreich ist.
+- Administrator-Anmeldung, Passwort-Hashing, CSRF-Schutz und sichere Sitzungs-Cookies.
+- Export der Definitionen als JSON-Datei sowie Import mit individueller Auswahl von Standorten, Geräten und Prüfungen. Beim Import werden neue Einträge angelegt; bestehende Definitionen werden nicht überschrieben.
+- SQLite-Datenbank; kein zusätzlicher Datenbankserver erforderlich.
+- Betrieb als systemd-Dienst auf gängigen Linux-Distributionen und Raspberry Pi OS.
 
-## Requirements
+## Voraussetzungen
 
-- Python 3.10 or newer.
-- Linux host with `ping`, `ssh` (OpenSSH client) and `git`.
-- Network access from the monitoring host to monitored devices.
-- For systemd checks: SSH access from the monitoring host to the Linux server and permission to run `systemctl show` for the selected unit.
-- Optional: Telegram bot and a private Telegram channel.
+- Python 3.10 oder neuer.
+- Linux-System mit `ping`, `ssh` (OpenSSH-Client) und `git`.
+- Netzwerkzugriff vom Monitoring-Rechner auf die zu überwachenden Geräte.
+- Für systemd-Prüfungen: SSH-Zugriff vom Monitoring-Rechner auf den Linux-Server sowie die Berechtigung, für den ausgewählten Dienst `systemctl show` auszuführen.
+- Optional: ein Telegram-Bot und ein privater Telegram-Kanal.
 
-## Quick installation
+## Schnellinstallation
 
-Clone the repository:
+Repository herunterladen und in das Projektverzeichnis wechseln:
 
 ```bash
 git clone https://github.com/dl1nux/network-monitor.git
 cd network-monitor
 ```
 
-Run the installer (creates a virtual environment, installs dependencies, creates a dedicated service account and installs a systemd unit):
+Installationsskript ausführen. Es erstellt eine Python-Umgebung, installiert die Abhängigkeiten, richtet einen eigenen Systembenutzer ein und installiert eine systemd-Service-Datei:
 
 ```bash
 sudo bash install.sh
 ```
 
-The installer prints the local URL and service commands. By default the web UI listens on port **8080** on all interfaces.
+Das Installationsskript zeigt anschließend die lokale URL und die wichtigsten Befehle zur Dienstverwaltung an. Standardmäßig ist die Weboberfläche auf Port **8080** an allen Netzwerkschnittstellen erreichbar.
 
-Open `http://<IP-OF-MONITOR-HOST>:8080`. On first start, the setup page asks you to create the administrator account. Choose a long, unique password.
+Öffne im Browser:
 
-Useful commands:
+```text
+http://<IP-DES-MONITORING-RECHNERS>:8080
+```
+
+Beim ersten Start wirst du aufgefordert, ein Administratorkonto anzulegen. Verwende dafür ein langes, nur hier genutztes Passwort.
+
+Nützliche Befehle:
 
 ```bash
 sudo systemctl status network-monitor
@@ -51,32 +57,32 @@ sudo journalctl -u network-monitor -f
 sudo systemctl restart network-monitor
 ```
 
-The installer stores the application under `/opt/network-monitor`, its SQLite database and secret key under `/var/lib/network-monitor`, and its environment file under `/etc/network-monitor/network-monitor.env`.
+Das Installationsskript legt die Anwendung unter `/opt/network-monitor`, die SQLite-Datenbank und den geheimen Anwendungsschlüssel unter `/var/lib/network-monitor` sowie die Umgebungsdatei unter `/etc/network-monitor/network-monitor.env` ab.
 
-## Telegram setup (private channel)
+## Telegram einrichten (privater Kanal)
 
-1. In Telegram, open the verified **@BotFather** account and send `/newbot`.
-2. Follow the prompts and copy the bot token. Treat it like a password; never commit it to Git.
-3. Create a **private channel** in Telegram (New Message → New Channel → Private).
-4. Add the bot to the channel as an administrator with permission to post messages.
-5. Obtain the channel ID. One simple method is to temporarily forward a channel post to a bot such as `@userinfobot`; alternatively use Telegram's Bot API `getUpdates` after adding the bot and inspect the `channel_post.chat.id`. Private channel IDs are usually negative numbers beginning with `-100`.
-6. In the Network Monitor web UI, open **Settings → Telegram**, enter the token and channel ID, then save. Use **Send test message**.
-7. For interactive callback buttons, add your own Telegram numeric user ID to the allowed user IDs setting (comma-separated). This restricts bot actions to explicitly trusted accounts.
+1. Öffne in Telegram den offiziellen Account **@BotFather** und sende den Befehl `/newbot`.
+2. Folge den Anweisungen und kopiere den Bot-Token. Behandle ihn wie ein Passwort und speichere ihn niemals im Git-Repository.
+3. Erstelle in Telegram einen **privaten Kanal** (Neue Nachricht → Neuer Kanal → Privat).
+4. Füge den Bot als Administrator zum Kanal hinzu. Er benötigt die Berechtigung, Nachrichten zu veröffentlichen.
+5. Ermittle die Kanal-ID. Eine Möglichkeit: Leite vorübergehend einen Beitrag aus dem Kanal an einen Bot wie `@userinfobot` weiter. Alternativ kannst du nach dem Hinzufügen des Bots die Telegram-Bot-API-Methode `getUpdates` verwenden und dort die `channel_post.chat.id` auslesen. IDs privater Kanäle sind üblicherweise negative Zahlen, die mit `-100` beginnen.
+6. Öffne in der Weboberfläche des Network Monitors **Einstellungen → Telegram**, trage Bot-Token und Kanal-ID ein und speichere die Angaben. Verwende anschließend **Testnachricht senden**.
+7. Für interaktive Schaltflächen in Telegram trägst du deine persönliche numerische Telegram-Benutzer-ID in das Feld für erlaubte Benutzer-IDs ein. Mehrere IDs können durch Kommas getrennt werden. Dadurch sind Bot-Aktionen auf ausdrücklich freigegebene Konten beschränkt.
 
-**Important:** A private channel is ideal for one-way alerts. The bot's inline buttons can be used to acknowledge an alert or request an immediate check. The application does not execute remote repair commands. If Telegram callback delivery is unavailable, the normal scheduled checks continue to work.
+**Wichtig:** Ein privater Kanal eignet sich besonders für einseitige Alarmmeldungen. Die Inline-Schaltflächen des Bots können dazu dienen, eine Meldung zu bestätigen oder eine sofortige erneute Prüfung anzufordern. Die Anwendung führt keine Reparaturbefehle auf entfernten Systemen aus. Falls Telegram-Rückmeldungen vorübergehend nicht verfügbar sind, laufen die regulären zeitgesteuerten Prüfungen weiter.
 
-Telegram bot tokens are stored in the local application database. Restrict access to the host and its backups. Rotate the token with BotFather if it is exposed.
+Telegram-Bot-Tokens werden in der lokalen Anwendungsdatenbank gespeichert. Beschränke daher den Zugriff auf den Rechner und dessen Sicherungen. Sollte ein Token offengelegt werden, solltest du ihn über BotFather erneuern.
 
-## Adding devices and checks
+## Standorte, Geräte und Prüfungen anlegen
 
-1. Log in and create a site (for example, Office, Workshop or Warehouse).
-2. Open that site and add devices with a name, address/IP, type and optional notes.
-3. Add one or more checks to a device:
-   - **Ping:** target address, interval in seconds and failure threshold.
-   - **systemd:** SSH host, SSH user, optional port, unit name and interval. Configure SSH key authentication from the monitoring host to the target first.
-4. For SSH, use a dedicated low-privilege account and a dedicated key. Add the target host key to the service account's `known_hosts` file. Do not disable host-key checking. The remote check reads systemd state only; it does not restart services.
+1. Melde dich an und lege einen Standort an, zum Beispiel Büro, Werkstatt oder Lager.
+2. Öffne den Standort und füge Geräte mit Name, Adresse/IP, Gerätetyp und optionalen Notizen hinzu.
+3. Lege für jedes Gerät eine oder mehrere Prüfungen an:
+   - **Ping:** Zieladresse, Prüfintervall in Sekunden und Anzahl aufeinanderfolgender Fehlversuche.
+   - **systemd:** SSH-Host, SSH-Benutzer, optionaler Port, Name der systemd-Unit und Prüfintervall. Richte vorher die SSH-Schlüsselanmeldung vom Monitoring-Rechner zum Zielsystem ein.
+4. Verwende für SSH einen eigenen Benutzer mit möglichst wenigen Rechten und einen dedizierten SSH-Schlüssel. Hinterlege den Host-Schlüssel des Zielsystems in der Datei `known_hosts` des Dienstbenutzers. Deaktiviere keinesfalls die Host-Schlüsselprüfung. Die entfernte Prüfung liest ausschließlich den systemd-Status aus; sie startet keine Dienste neu.
 
-Example SSH preparation (run as the service account on the monitoring host):
+Beispiel für die SSH-Einrichtung (auf dem Monitoring-Rechner als Dienstbenutzer ausführen):
 
 ```bash
 ssh-keygen -t ed25519 -f ~/.ssh/network_monitor_ed25519
@@ -84,41 +90,51 @@ ssh-copy-id -i ~/.ssh/network_monitor_ed25519.pub monitor@192.0.2.10
 ssh monitor@192.0.2.10 'systemctl show nginx.service --property=ActiveState --value'
 ```
 
-The MVP uses the SSH key available to the service account. If a custom key is needed, configure it in the SSH client config for that host (for example, `~/.ssh/config`) and keep permissions restrictive.
+Die MVP-Version verwendet den SSH-Schlüssel, der dem Dienstbenutzer zur Verfügung steht. Falls ein bestimmter Schlüssel benötigt wird, kannst du ihn in der SSH-Client-Konfiguration für den jeweiligen Host festlegen (zum Beispiel in `~/.ssh/config`). Achte dabei auf restriktive Dateiberechtigungen.
 
-## Import and export
+## Import und Export
 
-Open **Settings → Backup / Import** to download a JSON export. During import, select the sites, devices and checks you want to add. Import is additive: it creates new records with new IDs and leaves current definitions unchanged. Secrets, passwords, Telegram tokens, event history and user accounts are deliberately excluded from exports.
+Öffne **Einstellungen → Sicherung / Import**, um einen JSON-Export herunterzuladen. Beim Import kannst du auswählen, welche Standorte, Geräte und Prüfungen übernommen werden sollen.
 
-Keep backups somewhere safe. The export contains infrastructure names, addresses and monitoring configuration, which may be sensitive.
+Der Import ist ergänzend: Es werden neue Datensätze mit neuen IDs angelegt. Bestehende Definitionen bleiben unverändert. Zugangsdaten, Passwörter, Telegram-Tokens, Ereignisverläufe und Benutzerkonten sind bewusst nicht Bestandteil des Exports.
 
-## Security notes
+Bewahre Sicherungskopien an einem sicheren Ort auf. Der Export enthält Namen, Adressen und Monitoring-Konfigurationen deiner Infrastruktur und kann daher vertrauliche Informationen enthalten.
 
-- The first-run setup creates the first administrator. Do not expose port 8080 directly to the public internet.
-- Use a VPN or trusted LAN; for remote access put the app behind a reverse proxy with HTTPS.
-- Passwords are hashed using Werkzeug's secure password hashing.
-- CSRF protection is enabled for forms; session cookies are HTTP-only and SameSite=Lax.
-- SSH checks use OpenSSH in batch mode and preserve host-key verification. Use key-based authentication and least-privilege accounts.
-- The application does not automatically restart services or make changes to monitored servers.
-- Back up `/var/lib/network-monitor` and `/etc/network-monitor/network-monitor.env` securely.
+## Sicherheitshinweise
 
-## Configuration
+- Bei der Ersteinrichtung wird der erste Administrator angelegt. Stelle Port 8080 nicht direkt ins öffentliche Internet.
+- Verwende ein VPN oder ein vertrauenswürdiges lokales Netzwerk. Für den Fernzugriff sollte die Anwendung hinter einem Reverse Proxy mit HTTPS betrieben werden.
+- Passwörter werden mit dem sicheren Passwort-Hashing-Verfahren von Werkzeug gespeichert.
+- Für Formulare ist CSRF-Schutz aktiviert. Sitzungs-Cookies sind mit HTTP-only und SameSite=Lax konfiguriert.
+- SSH-Prüfungen verwenden OpenSSH im Batch-Modus und behalten die Host-Schlüsselprüfung bei. Verwende schlüsselbasierte Anmeldung und Benutzer mit möglichst wenigen Rechten.
+- Die Anwendung startet keine Dienste automatisch neu und nimmt keine Änderungen an überwachten Servern vor.
+- Sichere die Verzeichnisse `/var/lib/network-monitor` und `/etc/network-monitor/network-monitor.env` geschützt.
 
-The installer creates `/etc/network-monitor/network-monitor.env`. Common settings:
+## Konfiguration
 
-- `NM_HOST`: bind address (default `0.0.0.0`).
-- `NM_PORT`: HTTP port (default `8080`).
-- `NM_SECRET_KEY`: Flask session secret (generated by installer).
-- `NM_DATABASE`: SQLite path (default `/var/lib/network-monitor/network-monitor.sqlite3`).
-- `NM_POLL_SECONDS`: scheduler tick (default `5`).
+Das Installationsskript erstellt die Datei:
 
-After changing environment settings:
+```text
+/etc/network-monitor/network-monitor.env
+```
+
+Wichtige Einstellungen:
+
+- `NM_HOST`: Netzwerkadresse, an die der Webserver gebunden wird (Standard: `0.0.0.0`).
+- `NM_PORT`: HTTP-Port (Standard: `8080`).
+- `NM_SECRET_KEY`: geheimer Schlüssel für Flask-Sitzungen (wird vom Installationsskript erzeugt).
+- `NM_DATABASE`: Pfad zur SQLite-Datenbank (Standard: `/var/lib/network-monitor/network-monitor.sqlite3`).
+- `NM_POLL_SECONDS`: Takt des Hintergrund-Planers in Sekunden (Standard: `5`).
+
+Nach Änderungen an den Umgebungsvariablen muss der Dienst neu gestartet werden:
 
 ```bash
 sudo systemctl restart network-monitor
 ```
 
-## Upgrade
+## Aktualisierung
+
+Vor einer Aktualisierung solltest du die Datenbank sichern. Anschließend kannst du die Anwendung wie folgt aktualisieren:
 
 ```bash
 cd /opt/network-monitor
@@ -127,25 +143,34 @@ sudo -u network-monitor /opt/network-monitor/venv/bin/pip install -r requirement
 sudo systemctl restart network-monitor
 ```
 
-Back up the database before upgrading.
+## Entwicklung
 
-## Development
+Für eine lokale Entwicklungsumgebung:
 
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
-# Set NM_SECRET_KEY and NM_DATABASE in .env or export them
+# NM_SECRET_KEY und NM_DATABASE in .env setzen oder als Umgebungsvariablen exportieren
 python app.py
 ```
 
-For production, use the provided systemd service rather than Flask's development server.
+Für den produktiven Betrieb sollte der mitgelieferte systemd-Dienst und nicht der Flask-Entwicklungsserver verwendet werden.
 
-## License
+## Lizenz
 
-This project is released under the **MIT License**. See [LICENSE](LICENSE).
+Dieses Projekt steht unter der **MIT-Lizenz**. Weitere Informationen findest du in der Datei [LICENSE](LICENSE).
 
-## Current scope
+## Aktueller Entwicklungsstand
 
-This is an initial implementation. SNMP, Windows service monitoring, Docker container checks, metrics/history charts, multi-user roles and advanced notification routing are planned extensions, not included in this MVP. Contributions and issue reports are welcome.
+Dies ist eine erste Implementierung. Folgende Funktionen sind Erweiterungen für zukünftige Versionen und noch nicht Bestandteil des aktuellen MVP:
+
+- SNMP-Abfragen
+- Überwachung von Windows-Diensten
+- Überwachung von Docker-Containern
+- Messwert- und Ereignisverläufe mit Diagrammen
+- Mehrere Benutzerrollen
+- Erweiterte Regeln für die Benachrichtigung
+
+Beiträge, Verbesserungsvorschläge und Fehlermeldungen sind willkommen.
