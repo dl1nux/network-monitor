@@ -51,7 +51,7 @@ runuser -u "$SERVICE_USER" -- "$APP_DIR/venv/bin/pip" install -r "$APP_DIR/requi
 if [[ ! -f "$ETC_DIR/network-monitor.env" ]]; then
   SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
   cat > "$ETC_DIR/network-monitor.env" <<EOF
-NM_HOST=127.0.0.1
+NM_HOST=0.0.0.0
 NM_PORT=8080
 NM_COOKIE_SECURE=0
 NM_SECRET_KEY=$SECRET
@@ -98,7 +98,8 @@ systemctl daemon-reload
 systemctl enable --now network-monitor
 echo
 echo "Installation abgeschlossen."
-echo "Weboberfläche: nur lokal auf http://127.0.0.1:8080 (für Fernzugriff Reverse Proxy/HTTPS einrichten)"
+echo "Weboberfläche: http://<IP-DES-SERVERS>:8080 (im gesamten erreichbaren Netzwerk)"
+echo "Hinweis: HTTP ist unverschlüsselt. Für HAMNET/Netze mit nicht vertrauenswürdigen Teilnehmern HTTPS per Reverse Proxy aktivieren."
 echo "Erststart: Im Browser das erste Administratorkonto anlegen."
 echo "Status: sudo systemctl status network-monitor"
 echo "Logs:   sudo journalctl -u network-monitor -f"
