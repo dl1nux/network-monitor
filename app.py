@@ -1241,8 +1241,8 @@ def check_delete(check_id):
 @app.post("/checks/<int:check_id>/run")
 @logged_in
 def check_run_now(check_id):
-    check = db().execute("""SELECT c.*,d.name AS device_name,d.address AS device_address,s.name AS site_name
-      FROM checks c JOIN devices d ON d.id=c.device_id JOIN sites s ON s.id=d.site_id
+    check = db().execute("""SELECT c.*,d.name AS device_name,d.address AS device_address,s.name AS site_name,m.username AS api_username,m.password_encrypted AS api_password_encrypted,m.port AS api_port,m.use_tls AS api_use_tls
+      FROM checks c JOIN devices d ON d.id=c.device_id JOIN sites s ON s.id=d.site_id LEFT JOIN mikrotik_api_credentials m ON m.device_id=d.id
       WHERE c.id=?""", (check_id,)).fetchone()
     if check is None:
         flash("Prüfung nicht gefunden.", "error")
