@@ -1,10 +1,18 @@
 {% extends "base.html" %}{% block content %}
 <section class="panel narrow">
   <h1>Einstellungen</h1>
-  <h2>Darstellung</h2>
   <p>Wähle die Akzentfarbe für Standort- und Geräteboxen. Die Statusfarben für Online, Warnung und Offline bleiben unverändert.</p>
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <h2>Telegram</h2>
+    <p>Bot-Token und private Channel-ID eintragen. Der Bot muss im privaten Kanal Administrator mit Nachrichtenrechten sein.</p>
+    <label>Bot Token<input type="password" name="telegram_token" value="{{ token }}" autocomplete="off"></label>
+    <label>Channel ID<input name="telegram_chat_id" value="{{ chat }}" placeholder="-1001234567890"></label>
+    <label>Erlaubte Telegram User IDs (kommagetrennt)<input name="telegram_allowed_users" value="{{ allowed }}" placeholder="123456789"></label>
+    <button name="save" value="1">Speichern</button>
+    <button class="secondary" name="test_message" value="1">Testnachricht senden</button>
+    <hr>
+    <h2>Darstellung</h2>
     <label>Akzentfarbe
       <div class="accent-picker-row">
         <input type="color" id="accent-color" name="accent_color" value="{{ accent_color }}" aria-label="Eigene Akzentfarbe">
@@ -96,14 +104,7 @@
     </div>
     <button name="save" value="1">Einstellungen speichern</button>
     <button class="secondary" type="submit" name="reset_colors" value="1" formnovalidate onclick="return confirm('Alle vier Farbeinstellungen auf die Standardwerte zurücksetzen?');">Farben zurücksetzen</button>
-    <hr>
-    <h2>Telegram</h2>
-    <p>Bot-Token und private Channel-ID eintragen. Der Bot muss im privaten Kanal Administrator mit Nachrichtenrechten sein.</p>
-    <label>Bot Token<input type="password" name="telegram_token" value="{{ token }}" autocomplete="off"></label>
-    <label>Channel ID<input name="telegram_chat_id" value="{{ chat }}" placeholder="-1001234567890"></label>
-    <label>Erlaubte Telegram User IDs (kommagetrennt)<input name="telegram_allowed_users" value="{{ allowed }}" placeholder="123456789"></label>
-    <button name="save" value="1">Speichern</button>
-    <button class="secondary" name="test_message" value="1">Testnachricht senden</button>
+
   </form>
   <p class="muted">Nur eingetragene User-IDs dürfen Inline-Aktionen auslösen. Die Anwendung führt keine Reparaturbefehle auf Zielsystemen aus.</p>
 </section>
