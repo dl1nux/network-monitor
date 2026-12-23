@@ -102,3 +102,8 @@ a,.link{color:var(--ui-accent)}
 
 /* Einstellbare Seiten-Hintergrundfarbe */
 body{background:var(--page-bg,var(--bg))}
+
+/* Frei wählbare Hintergrundfarbe der Standort- und Geräteboxen */
+.site-summary{background:var(--box-bg,#172438)!important}
+.device-compact{background:var(--box-bg,#172438)!important}
+.device-summary{background:color-mix(in srgb,var(--accent) 22%,var(--box-bg,#172438))!important}
