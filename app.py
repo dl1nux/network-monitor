@@ -989,13 +989,15 @@ def device_snmp_discovery(device_id):
         except Exception as exc:
             flash(f"Sensorerkennung fehlgeschlagen: {str(exc)[:240]}", "error")
     elif request.method == "POST" and request.form.get("action") == "create":
-        names = request.form.getlist("sensor_name")
-        oids = request.form.getlist("sensor_oid")
-        units = request.form.getlist("sensor_unit")
-        indexes = request.form.getlist("sensor_index")
+        indexes = request.form.getlist("selected_sensor")
         created = 0
-        for name, oid, unit, index in zip(names, oids, units, indexes):
-            if not re.fullmatch(r"[0-9]+(?:\\.[0-9]+)+", oid) or not index.isdigit() or not oid.startswith(MIKROTIK_GAUGE_VALUE_BASE + "."):
+        for index in indexes:
+            if not index.isdigit():
+                continue
+            name = request.form.get(f"sensor_name_{index}", "").strip()
+            oid = request.form.get(f"sensor_oid_{index}", "").strip()
+            unit = request.form.get(f"sensor_unit_{index}", "").strip()
+            if not name or not re.fullmatch(r"[0-9]+(?:\\.[0-9]+)+", oid) or not oid.startswith(MIKROTIK_GAUGE_VALUE_BASE + "."):
                 continue
             default_min = 20.0 if unit == "dV" else None
             db().execute("""INSERT INTO checks(device_id,name,check_type,target,interval_seconds,failure_threshold,
