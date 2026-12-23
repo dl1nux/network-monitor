@@ -20,10 +20,10 @@
 @media(max-width:560px){.site-summary,.device-summary{align-items:flex-start}.site-summary-actions,.device-actions{width:100%;margin-left:0}.check-compact{grid-template-columns:1fr auto}.check-controls{justify-self:stretch;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,.7fr) 112px;gap:6px}.dashboard-tools{grid-template-columns:1fr 1fr}.dashboard-tools button{grid-column:1/-1}}
 
 /* Visuelle Hierarchie: Standort > Gerät > Prüfung */
-.site-compact{background:#101b2c;border:1px solid #477fbd;border-left:5px solid #4b9cff;border-radius:0!important}
-.site-summary{background:#1b4777;color:#fff;border-bottom:1px solid #6aa9ee}
+.site-compact{background:transparent;border:0;border-radius:0!important;overflow:visible}
+.site-summary{background:#1b4777;color:#fff;border:0;border-radius:0!important;margin:0;padding:14px 16px}
 .site-summary-title{color:#fff}.site-summary-meta{color:#d5e7ff}
-.site-devices{background:#0d1726;padding:8px 10px 10px}
+.site-devices{background:transparent;padding:12px 0 0}
 .device-compact{background:#172a40;border:1px solid #52718f;border-left:4px solid #6f9fc9;border-radius:0!important}
 .device-summary{background:#29445f;color:#fff;border-bottom:1px solid #6487a7}
 .device-name{color:#fff}.device-address,.device-check-count{color:#d4e2ef}
@@ -40,7 +40,7 @@ button,.button,input,select,textarea,.status,.panel,.card,.flash,.alert{border-r
 /* Mehr Luft zwischen Standortgruppen und klare Löschaktionen */
 .site-compact{margin:26px 0 30px}
 .site-summary{padding:14px 16px}
-.site-devices{padding:12px 14px 14px}
+.site-devices{padding:12px 0 14px}
 .site-summary-actions form,.device-actions form,.check-controls form{display:inline-flex;align-items:center;margin:0}
 .delete-link{color:#ff8585!important}
 .delete-link:hover{color:#ffb0b0!important;text-decoration:underline}
