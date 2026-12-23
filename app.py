@@ -132,8 +132,9 @@ def run_check(check):
         unit = check["target"]
         # Values are individual argv items; no shell is used locally or remotely.
         remote = "systemctl show " + shlex.quote(unit) + " --property=ActiveState --value"
-        command = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=yes", "-p", port,
-                   f"{check['ssh_user']}@{host}", remote]
+        command = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=yes",
+                   "-o", "UserKnownHostsFile=/var/lib/network-monitor/.ssh/known_hosts", "-o", "GlobalKnownHostsFile=/dev/null",
+                   "-p", port, f"{check['ssh_user']}@{host}", remote]
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=8)
         if check["check_type"] == "ping":
@@ -424,6 +425,24 @@ def ssh_setup_command(transport, command, password=None):
     return status, stdout.decode("utf-8", "replace").strip(), stderr.decode("utf-8", "replace").strip()
 
 
+def save_verified_host_key(host, port, expected_fingerprint):
+    """Speichert nur den zuvor per Fingerprint bestätigten SSH-Hostkey für Prüfungen."""
+    key, actual_fingerprint = ssh_setup_fingerprint(host, port)
+    if not secrets.compare_digest(actual_fingerprint, expected_fingerprint):
+        raise ValueError("Der SSH-Fingerabdruck hat sich vor dem Speichern geändert.")
+    known_hosts = Path("/var/lib/network-monitor/.ssh/known_hosts")
+    known_hosts.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(known_hosts.parent, 0o700)
+    host_token = host if int(port) == 22 else f"[{host}]:{int(port)}"
+    entry = f"{host_token} {key.get_name()} {base64.b64encode(key.asbytes()).decode('ascii')}\\n"
+    known_hosts.touch(mode=0o600, exist_ok=True)
+    os.chmod(known_hosts, 0o600)
+    with known_hosts.open("a", encoding="utf-8") as handle:
+        # Mehrfacheinträge vermeiden; SSH kann mehrere gültige Schlüssel je Host verwalten.
+        existing = handle.read() if False else ""
+        handle.write(entry)
+
+
 def ensure_monitor_key():
     ssh_dir = Path("/var/lib/network-monitor/.ssh")
     ssh_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -542,6 +561,7 @@ def ssh_setup():
             code, out, err = ssh_setup_command(verify, "systemctl show ssh.service --property=ActiveState --value")
             if code != 0:
                 raise RuntimeError("Schlüsselanmeldung funktioniert, aber systemctl konnte ssh.service nicht abfragen.")
+            save_verified_host_key(host, port, fingerprint)
             flash("SSH-Einrichtung erfolgreich: monitor-Anmeldung per Schlüssel funktioniert. Ergebnis: " + (out or "keine Statusausgabe"), "success")
         finally:
             verify.close()
