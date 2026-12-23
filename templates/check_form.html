@@ -25,7 +25,7 @@
         <label>SNMPv3-Benutzername<input name="snmp_username" value="{{ check.snmp_username if check else '' }}" autocomplete="off"></label>
         <label>Authentifizierungs-Passwort<input type="password" name="snmp_auth_password" autocomplete="new-password" placeholder="{{ 'Leer lassen, um das gespeicherte Passwort beizubehalten' if editing else 'Mindestens 8 Zeichen' }}"></label>
         <label>Verschlüsselungs-Passwort<input type="password" name="snmp_priv_password" autocomplete="new-password" placeholder="{{ 'Leer lassen, um das gespeicherte Passwort beizubehalten' if editing else 'Mindestens 8 Zeichen' }}"></label>
-        <p class="muted">SNMPv3 mit SHA-256 und AES-128 (authPriv). Beide Passwörter werden verschlüsselt in der Datenbank gespeichert. Zieladresse ist die IP-Adresse des ausgewählten Geräts, UDP-Port 161.</p>
+        <p class="muted">SNMPv3 mit SHA-1 und AES-128 (authPriv). Beide Passwörter werden verschlüsselt in der Datenbank gespeichert. Zieladresse ist die IP-Adresse des ausgewählten Geräts, UDP-Port 161.</p>
       </div>
       <label>SSH-Host (optional)<input name="ssh_host" value="{{ check.ssh_host if check else '' }}"></label>
       <label>SSH-Benutzer (bei systemd erforderlich)<input name="ssh_user" value="{{ check.ssh_user if check else 'monitor' }}" placeholder="monitor"></label>
