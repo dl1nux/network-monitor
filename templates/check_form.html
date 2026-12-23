@@ -14,11 +14,19 @@
         <p class="muted">Die automatische Sensorerkennung funktioniert derzeit nur mit MikroTik-Geräten und gespeicherten SNMPv3-Zugangsdaten.</p>
         <a class="button" id="snmp-discovery-link" href="{{ url_for('device_snmp_discovery', device_id=selected_device_id or (check.device_id if check else 0)) }}">MikroTik-Sensoren erkennen</a>
       </div>
-      <label>Prüftyp<select name="check_type" id="check_type"><option value="ping" {% if check and check.check_type == 'ping' %}selected{% endif %}>Ping (ICMP)</option><option value="systemd" {% if check and check.check_type == 'systemd' %}selected{% endif %}>systemd-Dienst über SSH</option><option value="snmp" {% if check and check.check_type == 'snmp' %}selected{% endif %}>SNMPv3 (verschlüsselt)</option></select></label>
+      <label>Prüftyp<select name="check_type" id="check_type"><option value="ping" {% if check and check.check_type == 'ping' %}selected{% endif %}>Ping (ICMP)</option><option value="systemd" {% if check and check.check_type == 'systemd' %}selected{% endif %}>systemd-Dienst über SSH</option><option value="snmp" {% if check and check.check_type == 'snmp' %}selected{% endif %}>SNMPv3 (verschlüsselt)</option><option value="mikrotik_rssi" {% if check and check.check_type == "mikrotik_rssi" %}selected{% endif %}>MikroTik WLAN / RSSI</option></select></label>
       <div id="target_group"><label>Ziel / Unit-Name / SNMP-OID<input name="target" id="target" value="{{ check.target if check else '' }}" placeholder="z. B. nginx.service"></label></div>
       <p class="muted" id="ping_hint">Bei Ping wird automatisch die IP-Adresse des ausgewählten Geräts verwendet.</p>
       <p class="muted" id="systemd_hint" hidden>Bei systemd: Ziel = Unit-Name, z. B. nginx.service. SSH-Host kann leer bleiben; dann wird die Geräteadresse verwendet.</p>
-      <div id="snmp_group" hidden>
+      <div id="rssi_group" hidden>
+<p class="muted">Die MAC-Adresse der Gegenstelle wird im Ziel-Feld eingetragen. Ist sie nicht mehr in der Registrierungstabelle vorhanden, gilt die Verbindung als unterbrochen.</p>
+<label>RSSI-Grenzwert (optional)<select name="rssi_threshold_operator">
+<option value="">Kein Grenzwert</option>
+<option value="<" {% if check and check.check_type == "mikrotik_rssi" and check.snmp_threshold_operator == "<" %}selected{% endif %}>Unterschreitung</option>
+<option value=">" {% if check and check.check_type == "mikrotik_rssi" and check.snmp_threshold_operator == ">" %}selected{% endif %}>Überschreitung</option>
+</select></label>
+<label>Grenzwert in dBm<input type="number" name="rssi_threshold_value" step="1" value="{{ check.snmp_threshold_value if check and check.check_type == "mikrotik_rssi" and check.snmp_threshold_value is not none else "" }}" placeholder="-80"></label>
+</div><div id="snmp_group" hidden>
         
         <datalist id="snmp_oids">
           <option value="1.3.6.1.4.1.14988.1.1.3.8.0">MikroTik Board-Spannung (0,1 V)</option>
@@ -74,6 +82,7 @@
         const pingHint = document.getElementById("ping_hint");
         const systemdHint = document.getElementById("systemd_hint");
         const snmpGroup = document.getElementById("snmp_group");
+        const rssiGroup = document.getElementById("rssi_group");
         const snmpOid = target;
         const sensor = document.getElementById("snmp_sensor");
         const unit = document.getElementById("snmp_unit");
@@ -100,11 +109,13 @@
           const isPing = type.value === "ping";
           const isSystemd = type.value === "systemd";
           const isSnmp = type.value === "snmp";
+          const isRssi = type.value === "mikrotik_rssi";
           if (isSnmp && !target.value) target.value = "1.3.6.1.4.1.14988.1.1.3.8.0";
           group.hidden = isPing;
           snmpGroup.hidden = !isSnmp;
+          rssiGroup.hidden = !isRssi;
           target.required = !isPing;
-          snmpOid.placeholder = isSnmp ? "1.3.6.1.4.1.14988.1.1.3.8.0" : "z. B. nginx.service";
+          snmpOid.placeholder = isSnmp ? "1.3.6.1.4.1.14988.1.1.3.8.0" : (isRssi ? "MAC-Adresse, z. B. AA:BB:CC:11:22:33" : "z. B. nginx.service");
           pingHint.hidden = !isPing;
           systemdHint.hidden = !isSystemd;
         }
