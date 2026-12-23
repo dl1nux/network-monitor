@@ -918,18 +918,26 @@ def check_edit(check_id):
             threshold = max(1, int(request.form.get("failure_threshold", 3)))
         except ValueError:
             ssh_port, interval, threshold = 0, 0, 0
-        snmp_user = request.form.get("snmp_username", "").strip()
+        profile = db().execute("SELECT * FROM snmp_device_credentials WHERE device_id=?", (device_id,)).fetchone() if device_id else None
+        same_device = device_id == check["device_id"]
+        snmp_user = request.form.get("snmp_username", "").strip() or (profile["username"] if profile else (check["snmp_username"] if same_device else ""))
         snmp_auth = request.form.get("snmp_auth_password", "")
         snmp_priv = request.form.get("snmp_priv_password", "")
-        snmp_auth_protocol = request.form.get("snmp_auth_protocol", "SHA1")
-        valid_snmp = (kind != "snmp" or (snmp_auth_protocol in ("MD5", "SHA1", "SHA224", "SHA256", "SHA384", "SHA512") and snmp_user and re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", target.lstrip("."))
-                      and (len(snmp_auth) >= 8 or check["snmp_auth_encrypted"])
-                      and (len(snmp_priv) >= 8 or check["snmp_priv_encrypted"])))
+        snmp_auth_protocol = request.form.get("snmp_auth_protocol", "").strip() or (profile["auth_protocol"] if profile else (check["snmp_auth_protocol"] or "SHA1"))
+        auth_enc = encrypt_snmp_secret(snmp_auth) if snmp_auth else (profile["auth_encrypted"] if profile else (check["snmp_auth_encrypted"] if same_device else ""))
+        priv_enc = encrypt_snmp_secret(snmp_priv) if snmp_priv else (profile["priv_encrypted"] if profile else (check["snmp_priv_encrypted"] if same_device else ""))
+        passwords_ok = bool(auth_enc and priv_enc) and (not snmp_auth or len(snmp_auth) >= 8) and (not snmp_priv or len(snmp_priv) >= 8)
+        valid_snmp = (kind != "snmp" or (snmp_auth_protocol in ("MD5", "SHA1", "SHA224", "SHA256", "SHA384", "SHA512") and snmp_user and passwords_ok and re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", target.lstrip("."))))
         if kind not in ("ping", "systemd", "snmp") or not name or not valid_device or (kind in ("systemd", "snmp") and not target) or not (1 <= ssh_port <= 65535) or not interval or not threshold or not valid_snmp:
             flash("Bitte alle erforderlichen Angaben gültig ausfüllen. SNMPv3-Passwörter müssen mindestens 8 Zeichen haben.", "error")
         else:
-            auth_enc = encrypt_snmp_secret(snmp_auth) if snmp_auth else check["snmp_auth_encrypted"]
-            priv_enc = encrypt_snmp_secret(snmp_priv) if snmp_priv else check["snmp_priv_encrypted"]
+            if kind == "snmp":
+                db().execute("""INSERT INTO snmp_device_credentials(device_id,username,auth_encrypted,priv_encrypted,auth_protocol)
+                    VALUES(?,?,?,?,?) ON CONFLICT(device_id) DO UPDATE SET username=excluded.username,
+                    auth_encrypted=excluded.auth_encrypted,priv_encrypted=excluded.priv_encrypted,auth_protocol=excluded.auth_protocol""",
+                    (device_id, snmp_user, auth_enc, priv_enc, snmp_auth_protocol))
+                db().execute("""UPDATE checks SET snmp_username=?,snmp_auth_encrypted=?,snmp_priv_encrypted=?,snmp_auth_protocol=?
+                    WHERE device_id=? AND check_type='snmp'""", (snmp_user, auth_enc, priv_enc, snmp_auth_protocol, device_id))
             db().execute("""UPDATE checks SET device_id=?,name=?,check_type=?,target=?,ssh_host=?,ssh_user=?,ssh_port=?,
                          interval_seconds=?,failure_threshold=?,snmp_username=?,snmp_auth_encrypted=?,snmp_priv_encrypted=?,snmp_unit=?,snmp_auth_protocol=?,snmp_min_value=? WHERE id=?""",
                          (device_id, name, kind, target, request.form.get("ssh_host", "").strip(),
@@ -940,7 +948,15 @@ def check_edit(check_id):
             db().commit()
             flash("Prüfung wurde aktualisiert.", "success")
             return redirect(url_for("index"))
-    return render_template("check_form.html", devices=devices, check=check, editing=True)
+    profile = db().execute("SELECT username,auth_protocol FROM snmp_device_credentials WHERE device_id=?", (check["device_id"],)).fetchone()
+    return render_template("check_form.html", devices=devices, check=check, editing=True, snmp_profile=profile)
+
+
+@app.get("/api/devices/<int:device_id>/snmp-profile")
+@logged_in
+def api_snmp_profile(device_id):
+    profile = db().execute("SELECT username,auth_protocol FROM snmp_device_credentials WHERE device_id=?", (device_id,)).fetchone()
+    return jsonify(dict(profile) if profile else {})
 
 
 @app.post("/checks/<int:check_id>/delete")
