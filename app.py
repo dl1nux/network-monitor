@@ -82,7 +82,7 @@ def init_db():
     CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sites(id INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY, site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE, name TEXT NOT NULL, address TEXT NOT NULL, device_type TEXT NOT NULL DEFAULT 'other', notes TEXT DEFAULT '');
-    CREATE TABLE IF NOT EXISTS checks(id INTEGER PRIMARY KEY, device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE, name TEXT NOT NULL, check_type TEXT NOT NULL CHECK(check_type IN ('ping','systemd','snmp')), target TEXT NOT NULL, ssh_host TEXT DEFAULT '', ssh_user TEXT DEFAULT '', ssh_port INTEGER DEFAULT 22, interval_seconds INTEGER NOT NULL DEFAULT 300, failure_threshold INTEGER NOT NULL DEFAULT 3, enabled INTEGER NOT NULL DEFAULT 1, last_status TEXT DEFAULT 'unknown', last_message TEXT DEFAULT '', last_checked TEXT DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, incident_since TEXT DEFAULT '', alert_message_id INTEGER DEFAULT NULL, ping_avg_ms REAL, ping_max_ms REAL, ping_count INTEGER, snmp_username TEXT DEFAULT '', snmp_auth_encrypted TEXT DEFAULT '', snmp_priv_encrypted TEXT DEFAULT '', snmp_unit TEXT DEFAULT '', snmp_min_value REAL);
+    CREATE TABLE IF NOT EXISTS checks(id INTEGER PRIMARY KEY, device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE, name TEXT NOT NULL, check_type TEXT NOT NULL CHECK(check_type IN ('ping','systemd','snmp')), target TEXT NOT NULL, ssh_host TEXT DEFAULT '', ssh_user TEXT DEFAULT '', ssh_port INTEGER DEFAULT 22, interval_seconds INTEGER NOT NULL DEFAULT 300, failure_threshold INTEGER NOT NULL DEFAULT 3, enabled INTEGER NOT NULL DEFAULT 1, last_status TEXT DEFAULT 'unknown', last_message TEXT DEFAULT '', last_checked TEXT DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, incident_since TEXT DEFAULT '', alert_message_id INTEGER DEFAULT NULL, ping_avg_ms REAL, ping_max_ms REAL, ping_count INTEGER, snmp_username TEXT DEFAULT '', snmp_auth_encrypted TEXT DEFAULT '', snmp_priv_encrypted TEXT DEFAULT '', snmp_unit TEXT DEFAULT '', snmp_min_value REAL, snmp_threshold_operator TEXT DEFAULT '', snmp_threshold_value REAL);
     CREATE TABLE IF NOT EXISTS snmp_device_credentials(device_id INTEGER PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE, username TEXT NOT NULL, auth_encrypted TEXT NOT NULL, priv_encrypted TEXT NOT NULL, auth_protocol TEXT NOT NULL DEFAULT 'SHA1');
     CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, check_id INTEGER, device_name TEXT NOT NULL, check_name TEXT NOT NULL, state TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS activity_log(id INTEGER PRIMARY KEY, check_id INTEGER, check_type TEXT NOT NULL, site_name TEXT NOT NULL, device_name TEXT NOT NULL, check_name TEXT NOT NULL, state TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL);
@@ -90,7 +90,7 @@ def init_db():
     columns = {row[1] for row in conn.execute("PRAGMA table_info(checks)")}
     for name, sql_type in (("ping_avg_ms", "REAL"), ("ping_max_ms", "REAL"), ("ping_count", "INTEGER"),
                            ("snmp_username", "TEXT DEFAULT ''"), ("snmp_auth_encrypted", "TEXT DEFAULT ''"),
-                           ("snmp_priv_encrypted", "TEXT DEFAULT ''"), ("snmp_unit", "TEXT DEFAULT ''"), ("snmp_auth_protocol", "TEXT DEFAULT 'SHA1'"), ("snmp_min_value", "REAL")):
+                           ("snmp_priv_encrypted", "TEXT DEFAULT ''"), ("snmp_unit", "TEXT DEFAULT ''"), ("snmp_auth_protocol", "TEXT DEFAULT 'SHA1'"), ("snmp_min_value", "REAL"), ("snmp_threshold_operator", "TEXT DEFAULT ''"), ("snmp_threshold_value", "REAL")):
         if name not in columns:
             conn.execute(f"ALTER TABLE checks ADD COLUMN {name} {sql_type}")
     # Alte SQLite-Tabellen hatten einen CHECK-Constraint nur für ping/systemd.
@@ -107,14 +107,15 @@ def init_db():
             last_checked TEXT DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, incident_since TEXT DEFAULT '',
             alert_message_id INTEGER DEFAULT NULL, ping_avg_ms REAL, ping_max_ms REAL, ping_count INTEGER,
             snmp_username TEXT DEFAULT '', snmp_auth_encrypted TEXT DEFAULT '', snmp_priv_encrypted TEXT DEFAULT '',
-            snmp_unit TEXT DEFAULT '', snmp_auth_protocol TEXT DEFAULT 'SHA1', snmp_min_value REAL)""")
+            snmp_unit TEXT DEFAULT '', snmp_auth_protocol TEXT DEFAULT 'SHA1', snmp_min_value REAL, snmp_threshold_operator TEXT DEFAULT '', snmp_threshold_value REAL)""")
         conn.execute("""INSERT INTO checks_new SELECT id,device_id,name,check_type,target,ssh_host,ssh_user,ssh_port,
             interval_seconds,failure_threshold,enabled,last_status,last_message,last_checked,failures,incident_since,
-            alert_message_id,ping_avg_ms,ping_max_ms,ping_count,snmp_username,snmp_auth_encrypted,snmp_priv_encrypted,snmp_unit,snmp_auth_protocol,snmp_min_value
+            alert_message_id,ping_avg_ms,ping_max_ms,ping_count,snmp_username,snmp_auth_encrypted,snmp_priv_encrypted,snmp_unit,snmp_auth_protocol,snmp_min_value,snmp_threshold_operator,snmp_threshold_value
             FROM checks""")
         conn.execute("DROP TABLE checks")
         conn.execute("ALTER TABLE checks_new RENAME TO checks")
         conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("""UPDATE checks SET snmp_threshold_operator='<', snmp_threshold_value=snmp_min_value WHERE snmp_min_value IS NOT NULL AND (snmp_threshold_operator IS NULL OR snmp_threshold_operator='')""")
     conn.execute("""INSERT OR IGNORE INTO snmp_device_credentials(device_id,username,auth_encrypted,priv_encrypted,auth_protocol)
         SELECT c.device_id,c.snmp_username,c.snmp_auth_encrypted,c.snmp_priv_encrypted,COALESCE(NULLIF(c.snmp_auth_protocol,''),'SHA1')
         FROM checks c WHERE c.check_type='snmp' AND c.snmp_username<>'' AND c.snmp_auth_encrypted<>'' AND c.snmp_priv_encrypted<>'' GROUP BY c.device_id""")
@@ -341,9 +342,15 @@ def run_snmp_check(check):
                 number /= 10
             elif unit == "°C" and oid == "1.3.6.1.4.1.14988.1.1.3.10.0":
                 number /= 10
-            minimum = check["snmp_min_value"] if "snmp_min_value" in check.keys() else None
-            if minimum is not None and unit == "V" and number < minimum:
-                return False, f"SNMP: Spannung {number:g} V unter Grenzwert {minimum:g} V", None, None, None
+            operator = check["snmp_threshold_operator"] if "snmp_threshold_operator" in check.keys() else ""
+            threshold = check["snmp_threshold_value"] if "snmp_threshold_value" in check.keys() else None
+            if threshold is None and "snmp_min_value" in check.keys() and check["snmp_min_value"] is not None:
+                operator, threshold = "<", check["snmp_min_value"]
+            if threshold is not None and operator in ("<", ">"):
+                triggered = number < threshold if operator == "<" else number > threshold
+                if triggered:
+                    direction = "unter" if operator == "<" else "über"
+                    return False, f"SNMP: Messwert {number:g} {unit} {direction} Grenzwert {threshold:g} {unit}", None, None, None
             display = f"{number:g} {unit}".strip()
         except (ValueError, TypeError):
             display = value
@@ -1004,6 +1011,14 @@ def device_snmp_discovery(device_id):
             name = request.form.get(f"sensor_name_{index}", "").strip()
             oid = request.form.get(f"sensor_oid_{index}", "").strip()
             unit = request.form.get(f"sensor_unit_{index}", "").strip()
+            operator = request.form.get(f"sensor_threshold_operator_{index}", "").strip()
+            raw_threshold = request.form.get(f"sensor_threshold_value_{index}", "").strip()
+            try:
+                threshold_value = float(raw_threshold) if raw_threshold else None
+            except ValueError:
+                continue
+            if operator not in ("", "<", ">") or (threshold_value is not None and operator not in ("<", ">")):
+                continue
             allowed_units = ("°C", "U/min", "dV", "dA", "dW", "Status")
             if (not name or unit not in allowed_units
                     or oid != f"{MIKROTIK_GAUGE_VALUE_BASE}.{index}"
@@ -1012,12 +1027,13 @@ def device_snmp_discovery(device_id):
             exists = db().execute("SELECT 1 FROM checks WHERE device_id=? AND check_type='snmp' AND target=?", (device_id, oid)).fetchone()
             if exists:
                 continue
-            default_min = 20.0 if unit == "dV" else None
+            default_min = None
             db().execute("""INSERT INTO checks(device_id,name,check_type,target,interval_seconds,failure_threshold,
-                snmp_username,snmp_auth_encrypted,snmp_priv_encrypted,snmp_unit,snmp_auth_protocol,snmp_min_value)
-                VALUES(?,?, 'snmp', ?, ?,3,?,?,?,?,?,?)""",
+                snmp_username,snmp_auth_encrypted,snmp_priv_encrypted,snmp_unit,snmp_auth_protocol,snmp_min_value,snmp_threshold_operator,snmp_threshold_value)
+                VALUES(?,?, 'snmp', ?, ?,3,?,?,?,?,?,?,?,?)""",
                 (device_id, f"MikroTik: {name[:100]}", oid, interval, profile["username"], profile["auth_encrypted"],
-                 profile["priv_encrypted"], unit, profile["auth_protocol"] or "SHA1", default_min))
+                 profile["priv_encrypted"], unit, profile["auth_protocol"] or "SHA1", default_min,
+                 operator, threshold_value))
             created += 1
         db().commit()
         flash(f"{created} SNMP-Prüfungen angelegt.", "success" if created else "error")
@@ -1050,10 +1066,12 @@ def check_new():
             sensor_index = {"jack-voltage": "7201", "2pin-voltage": "7202", "poe-in-voltage": "7203"}[sensor]
             target = f"1.3.6.1.4.1.14988.1.1.3.100.1.3.{sensor_index}"
             snmp_unit = "V"
-            snmp_min_value = request.form.get("snmp_min_value", "").strip() or "20"
+            snmp_threshold_operator = request.form.get("snmp_threshold_operator", "<").strip()
+            snmp_threshold_value = request.form.get("snmp_threshold_value", "").strip() or "20"
         else:
             snmp_unit = request.form.get("snmp_unit", "").strip()
-            snmp_min_value = request.form.get("snmp_min_value", "").strip()
+            snmp_threshold_operator = request.form.get("snmp_threshold_operator", "").strip()
+            snmp_threshold_value = request.form.get("snmp_threshold_value", "").strip()
         device_id = request.form.get("device_id", type=int)
         profile = db().execute("SELECT * FROM snmp_device_credentials WHERE device_id=?", (device_id,)).fetchone() if device_id else None
         snmp_user = profile["username"] if profile else ""
@@ -1073,8 +1091,8 @@ def check_new():
                 db().execute("""UPDATE checks SET snmp_username=?,snmp_auth_encrypted=?,snmp_priv_encrypted=?,snmp_auth_protocol=?
                     WHERE device_id=? AND check_type='snmp'""", (snmp_user, auth_enc, priv_enc, snmp_auth_protocol, device_id))
             db().execute("""INSERT INTO checks(device_id,name,check_type,target,ssh_host,ssh_user,ssh_port,interval_seconds,failure_threshold,
-                            snmp_username,snmp_auth_encrypted,snmp_priv_encrypted,snmp_unit,snmp_auth_protocol,snmp_min_value)
-              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                            snmp_username,snmp_auth_encrypted,snmp_priv_encrypted,snmp_unit,snmp_auth_protocol,snmp_min_value,snmp_threshold_operator,snmp_threshold_value)
+              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
               (device_id, name, kind, target,
                request.form.get("ssh_host", "").strip(), request.form.get("ssh_user", "").strip(),
                int(request.form.get("ssh_port", 22)), max(10, int(request.form.get("interval_seconds", 300))),
@@ -1082,7 +1100,8 @@ def check_new():
                auth_enc if kind == "snmp" else "",
                priv_enc if kind == "snmp" else "",
                snmp_unit if kind == "snmp" else "", snmp_auth_protocol if kind == "snmp" else "SHA1",
-               (float(snmp_min_value) if kind == "snmp" and snmp_min_value else None)))
+               None, snmp_threshold_operator if kind == "snmp" else "",
+               (float(snmp_threshold_value) if kind == "snmp" and snmp_threshold_value else None)))
             db().commit()
             return redirect(url_for("index"))
     selected_device_id = request.args.get("device_id", type=int)
@@ -1109,10 +1128,12 @@ def check_edit(check_id):
             sensor_index = {"jack-voltage": "7201", "2pin-voltage": "7202", "poe-in-voltage": "7203"}[sensor]
             target = f"1.3.6.1.4.1.14988.1.1.3.100.1.3.{sensor_index}"
             snmp_unit = "V"
-            snmp_min_value = request.form.get("snmp_min_value", "").strip() or "20"
+            snmp_threshold_operator = request.form.get("snmp_threshold_operator", "<").strip()
+            snmp_threshold_value = request.form.get("snmp_threshold_value", "").strip() or "20"
         else:
             snmp_unit = request.form.get("snmp_unit", "").strip()
-            snmp_min_value = request.form.get("snmp_min_value", "").strip()
+            snmp_threshold_operator = request.form.get("snmp_threshold_operator", "").strip()
+            snmp_threshold_value = request.form.get("snmp_threshold_value", "").strip()
         device_id = request.form.get("device_id", type=int)
         valid_device = db().execute("SELECT id FROM devices WHERE id=?", (device_id,)).fetchone() if device_id else None
         try:
@@ -1140,12 +1161,13 @@ def check_edit(check_id):
                 db().execute("""UPDATE checks SET snmp_username=?,snmp_auth_encrypted=?,snmp_priv_encrypted=?,snmp_auth_protocol=?
                     WHERE device_id=? AND check_type='snmp'""", (snmp_user, auth_enc, priv_enc, snmp_auth_protocol, device_id))
             db().execute("""UPDATE checks SET device_id=?,name=?,check_type=?,target=?,ssh_host=?,ssh_user=?,ssh_port=?,
-                         interval_seconds=?,failure_threshold=?,snmp_username=?,snmp_auth_encrypted=?,snmp_priv_encrypted=?,snmp_unit=?,snmp_auth_protocol=?,snmp_min_value=? WHERE id=?""",
+                         interval_seconds=?,failure_threshold=?,snmp_username=?,snmp_auth_encrypted=?,snmp_priv_encrypted=?,snmp_unit=?,snmp_auth_protocol=?,snmp_min_value=?,snmp_threshold_operator=?,snmp_threshold_value=? WHERE id=?""",
                          (device_id, name, kind, target, request.form.get("ssh_host", "").strip(),
                           request.form.get("ssh_user", "").strip(), ssh_port, interval, threshold,
                           snmp_user if kind == "snmp" else "", auth_enc if kind == "snmp" else "",
                           priv_enc if kind == "snmp" else "", snmp_unit if kind == "snmp" else "", snmp_auth_protocol if kind == "snmp" else "SHA1",
-                          (float(snmp_min_value) if kind == "snmp" and snmp_min_value else None), check_id))
+                          None, snmp_threshold_operator if kind == "snmp" else "",
+                          (float(snmp_threshold_value) if kind == "snmp" and snmp_threshold_value else None), check_id))
             db().commit()
             flash("Prüfung wurde aktualisiert.", "success")
             return redirect(url_for("index"))
