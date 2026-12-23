@@ -85,6 +85,7 @@ def init_db():
     CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY, site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE, name TEXT NOT NULL, address TEXT NOT NULL, device_type TEXT NOT NULL DEFAULT 'other', notes TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS checks(id INTEGER PRIMARY KEY, device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE, name TEXT NOT NULL, check_type TEXT NOT NULL CHECK(check_type IN ('ping','systemd','snmp')), target TEXT NOT NULL, ssh_host TEXT DEFAULT '', ssh_user TEXT DEFAULT '', ssh_port INTEGER DEFAULT 22, interval_seconds INTEGER NOT NULL DEFAULT 300, failure_threshold INTEGER NOT NULL DEFAULT 3, enabled INTEGER NOT NULL DEFAULT 1, last_status TEXT DEFAULT 'unknown', last_message TEXT DEFAULT '', last_checked TEXT DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, incident_since TEXT DEFAULT '', alert_message_id INTEGER DEFAULT NULL, ping_avg_ms REAL, ping_max_ms REAL, ping_count INTEGER, snmp_username TEXT DEFAULT '', snmp_auth_encrypted TEXT DEFAULT '', snmp_priv_encrypted TEXT DEFAULT '', snmp_unit TEXT DEFAULT '', snmp_min_value REAL, snmp_threshold_operator TEXT DEFAULT '', snmp_threshold_value REAL);
     CREATE TABLE IF NOT EXISTS mikrotik_api_credentials(device_id INTEGER PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE, username TEXT NOT NULL, password_encrypted TEXT NOT NULL, port INTEGER NOT NULL DEFAULT 8728, use_tls INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS mikrotik_api_credentials(device_id INTEGER PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE, username TEXT NOT NULL, password_encrypted TEXT NOT NULL, port INTEGER NOT NULL DEFAULT 8728, use_tls INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS snmp_device_credentials(device_id INTEGER PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE, username TEXT NOT NULL, auth_encrypted TEXT NOT NULL, priv_encrypted TEXT NOT NULL, auth_protocol TEXT NOT NULL DEFAULT 'SHA1');
     CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, check_id INTEGER, device_name TEXT NOT NULL, check_name TEXT NOT NULL, state TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS activity_log(id INTEGER PRIMARY KEY, check_id INTEGER, check_type TEXT NOT NULL, site_name TEXT NOT NULL, device_name TEXT NOT NULL, check_name TEXT NOT NULL, state TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL);
@@ -483,8 +484,8 @@ def monitor_tick():
     conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
     try:
-        checks = conn.execute("""SELECT c.*,d.name AS device_name,d.address AS device_address,s.name AS site_name
-          FROM checks c JOIN devices d ON d.id=c.device_id JOIN sites s ON s.id=d.site_id
+        checks = conn.execute("""SELECT c.*,d.name AS device_name,d.address AS device_address,s.name AS site_name,m.username AS api_username,m.password_encrypted AS api_password_encrypted,m.port AS api_port,m.use_tls AS api_use_tls
+          FROM checks c JOIN devices d ON d.id=c.device_id JOIN sites s ON s.id=d.site_id LEFT JOIN mikrotik_api_credentials m ON m.device_id=d.id
           WHERE c.enabled=1""").fetchall()
         for check in checks:
             if check["last_checked"]:
@@ -501,7 +502,7 @@ def monitor_tick():
                 # Aktuellen Datensatz nach Lock-Erwerb erneut lesen: ein manueller Lauf
                 # könnte zwischenzeitlich bereits abgeschlossen sein.
                 fresh = conn.execute("""SELECT c.*,d.name AS device_name,d.address AS device_address,s.name AS site_name
-                  FROM checks c JOIN devices d ON d.id=c.device_id JOIN sites s ON s.id=d.site_id
+                  FROM checks c JOIN devices d ON d.id=c.device_id JOIN sites s ON s.id=d.site_id LEFT JOIN mikrotik_api_credentials m ON m.device_id=d.id
                   WHERE c.id=? AND c.enabled=1""", (check["id"],)).fetchone()
                 if not fresh:
                     continue
