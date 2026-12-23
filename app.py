@@ -8,6 +8,7 @@ import json
 import os
 import re
 import socket
+import ssl
 import secrets
 import shlex
 import sqlite3
@@ -83,6 +84,7 @@ def init_db():
     CREATE TABLE IF NOT EXISTS sites(id INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY, site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE, name TEXT NOT NULL, address TEXT NOT NULL, device_type TEXT NOT NULL DEFAULT 'other', notes TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS checks(id INTEGER PRIMARY KEY, device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE, name TEXT NOT NULL, check_type TEXT NOT NULL CHECK(check_type IN ('ping','systemd','snmp')), target TEXT NOT NULL, ssh_host TEXT DEFAULT '', ssh_user TEXT DEFAULT '', ssh_port INTEGER DEFAULT 22, interval_seconds INTEGER NOT NULL DEFAULT 300, failure_threshold INTEGER NOT NULL DEFAULT 3, enabled INTEGER NOT NULL DEFAULT 1, last_status TEXT DEFAULT 'unknown', last_message TEXT DEFAULT '', last_checked TEXT DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, incident_since TEXT DEFAULT '', alert_message_id INTEGER DEFAULT NULL, ping_avg_ms REAL, ping_max_ms REAL, ping_count INTEGER, snmp_username TEXT DEFAULT '', snmp_auth_encrypted TEXT DEFAULT '', snmp_priv_encrypted TEXT DEFAULT '', snmp_unit TEXT DEFAULT '', snmp_min_value REAL, snmp_threshold_operator TEXT DEFAULT '', snmp_threshold_value REAL);
+    CREATE TABLE IF NOT EXISTS mikrotik_api_credentials(device_id INTEGER PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE, username TEXT NOT NULL, password_encrypted TEXT NOT NULL, port INTEGER NOT NULL DEFAULT 8728, use_tls INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS snmp_device_credentials(device_id INTEGER PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE, username TEXT NOT NULL, auth_encrypted TEXT NOT NULL, priv_encrypted TEXT NOT NULL, auth_protocol TEXT NOT NULL DEFAULT 'SHA1');
     CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, check_id INTEGER, device_name TEXT NOT NULL, check_name TEXT NOT NULL, state TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS activity_log(id INTEGER PRIMARY KEY, check_id INTEGER, check_type TEXT NOT NULL, site_name TEXT NOT NULL, device_name TEXT NOT NULL, check_name TEXT NOT NULL, state TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL);
@@ -359,7 +361,32 @@ def run_snmp_check(check):
         return False, f"SNMP: {str(exc)[:240]}", None, None, None
 
 
+def run_mikrotik_rssi_check(check):
+    from librouteros import connect
+    host = check['device_address']
+    try:
+        api = connect(host=host, username=check['api_username'], password=decrypt_snmp_secret(check['api_password_encrypted']), port=int(check['api_port'] or 8728), timeout=5, ssl_wrapper=ssl.create_default_context() if check['api_use_tls'] else None)
+        try:
+            peers = []
+            for path in ('/interface/wireless/registration-table', '/interface/wifi/registration-table'):
+                try: peers.extend(list(api.path(path)))
+                except Exception: pass
+        finally: api.close()
+        mac = check['target'].strip().lower()
+        peer = next((p for p in peers if str(p.get('mac-address', '')).lower() == mac), None)
+        if peer is None: return False, f'MikroTik WLAN: {mac} ist nicht registriert (Verbindung unterbrochen).', None, None, None
+        raw = str(peer.get('signal-strength') or peer.get('signal') or '')
+        match = re.search(r'-?\\d+(?:\\.\\d+)?', raw)
+        if not match: return False, 'MikroTik WLAN: Verbindung vorhanden, aber RSSI nicht verfügbar.', None, None, None
+        rssi = float(match.group(0))
+        op, limit = check['snmp_threshold_operator'], check['snmp_threshold_value']
+        if limit is not None and op in ('<', '>') and ((op == '<' and rssi < float(limit)) or (op == '>' and rssi > float(limit))):
+            return False, f'MikroTik WLAN: RSSI {rssi:g} dBm unterschreitet/überschreitet Grenzwert {float(limit):g} dBm.', None, None, None
+        return True, f"MikroTik WLAN: {rssi:g} dBm · {peer.get('interface', '')} · {mac}", None, None, None
+    except Exception as exc: return False, f'MikroTik API: {str(exc)[:200]}', None, None, None
+
 def run_check(check):
+    if check['check_type'] == 'mikrotik_rssi': return run_mikrotik_rssi_check(check)
     if check["check_type"] == "snmp":
         return run_snmp_check(check)
     if check["check_type"] == "ping":
