@@ -2,13 +2,13 @@
 
 Ein schlankes, selbst gehostetes Monitoring für Netzwerke und Linux-Dienste. Geeignet für Raspberry Pi, Linux-PCs mit x86-Prozessor und virtuelle Maschinen.
 
-> **Erste Version (MVP):** Weboberfläche auf Flask-Basis, Verwaltung von Standorten, Geräten und Prüfungen, ICMP-Ping und Überwachung entfernter systemd-Dienste per SSH, Telegram-Störungs- und Entwarnungsmeldungen, geschützte Administration sowie selektiver JSON-Import und -Export.
+> **Erste Version (MVP):** Weboberfläche auf Flask-Basis, Verwaltung von Standorten, Geräten und Prüfungen, ICMP-Ping, systemd-Prüfungen per SSH und SNMPv3, Telegram-Störungs- und Entwarnungsmeldungen, geschützte Administration sowie selektiver JSON-Import und -Export.
 
 ## Funktionen
 
 - Zentrales Dashboard für alle Standorte, Geräte und Überwachungsprüfungen.
 - Hierarchische Struktur: **Standort → Gerät → eine oder mehrere Prüfungen**.
-- Unterstützte Prüfarten: ICMP-Ping und Status eines entfernten `systemd`-Dienstes per SSH.
+- Unterstützte Prüfarten: ICMP-Ping, Status eines entfernten `systemd`-Dienstes per SSH und SNMPv3-Abfragen mit SHA-256/AES-128 (authPriv).
 - Einstellbares Prüfintervall und konfigurierbare Anzahl aufeinanderfolgender Fehlversuche.
 - Telegram-Meldungen bei bestätigten Störungen und automatische Entwarnung, sobald die Prüfung wieder erfolgreich ist.
 - Administrator-Anmeldung, Passwort-Hashing, CSRF-Schutz und sichere Sitzungs-Cookies.
@@ -363,6 +363,100 @@ Die Anwendung führt auf dem Zielgerät sinngemäß `systemctl show UNIT --prope
 Der Import ist ergänzend: Es werden neue Datensätze mit neuen IDs angelegt. Bestehende Definitionen bleiben unverändert. Zugangsdaten, Passwörter, Telegram-Tokens, Ereignisverläufe und Benutzerkonten sind bewusst nicht Bestandteil des Exports.
 
 Bewahre Sicherungskopien an einem sicheren Ort auf. Der Export enthält Namen, Adressen und Monitoring-Konfigurationen deiner Infrastruktur und kann daher vertrauliche Informationen enthalten.
+
+## SNMPv3-Prüfungen (MikroTik und andere Router)
+
+Network Monitor unterstützt SNMPv3-Abfragen mit Authentifizierung und Verschlüsselung (**authPriv**). Es werden ausschließlich SNMP-GET-Abfragen ausgeführt; Network Monitor sendet keine SNMP-SET-Befehle und verändert keine Router-Konfiguration.
+
+### Prüfung in Network Monitor anlegen
+
+1. Lege den Router wie gewohnt als Gerät an. Als Geräteadresse verwendest du die IP-Adresse, unter der der Router vom Monitoring-Rechner erreichbar ist.
+2. Wähle **Prüfung anlegen** und als Prüftyp **SNMPv3 (verschlüsselt)**.
+3. Trage eine numerische OID ein. Der Standardport ist UDP 161.
+4. Trage SNMPv3-Benutzername, Authentifizierungs-Passwort und Verschlüsselungs-Passwort ein.
+5. Als Protokolle verwendet Network Monitor SHA-256 zur Authentifizierung und AES-128 zur Verschlüsselung. Der SNMP-Agent des Routers muss diese Kombination unterstützen.
+6. Optional kannst du eine Einheit wie `V`, `°C` oder `%` angeben. Die bekannten MikroTik-Spannungs- und Temperatur-OIDs werden bei Einheit `V` bzw. `°C` automatisch durch 10 geteilt.
+
+Die Passwörter werden mit einem lokalen Fernet-Schlüssel verschlüsselt in SQLite gespeichert. Der Schlüssel liegt im Datenbankverzeichnis als `.snmp-fernet.key` mit Dateirechten 0600. Sichere Datenbank **und** Schlüssel gemeinsam; ohne den Schlüssel können gespeicherte SNMPv3-Passwörter nach einer Wiederherstellung nicht entschlüsselt werden. Schütze das gesamte Datenbankverzeichnis vor unberechtigtem Zugriff.
+
+### MikroTik RouterOS 7 konfigurieren
+
+Die folgenden Befehle auf dem MikroTik-Router in WinBox → Terminal oder per RouterOS-SSH ausführen. Ersetze die Platzhalter durch die tatsächliche IP-Adresse des Monitoring-Rechners und zwei eigene, voneinander unabhängige Passwörter mit mindestens 8 Zeichen.
+
+SNMP aktivieren:
+
+```routeros
+/snmp set enabled=yes
+```
+
+Eine eigene SNMPv3-Community mit Authentifizierung und Verschlüsselung sowie ausschließlich Lesezugriff anlegen:
+
+```routeros
+/snmp community add name=network-monitor \
+    addresses=MONITORING_PI_IP/32 \
+    security=private \
+    authentication-protocol=SHA256 \
+    authentication-password="AUTH_PASSWORT" \
+    encryption-protocol=AES \
+    encryption-password="PRIV_PASSWORT" \
+    read-access=yes \
+    write-access=no
+```
+
+- `MONITORING_PI_IP` durch die Quell-IP ersetzen, von der die SNMP-Pakete tatsächlich beim Router ankommen. Bei Routing/NAT kann das eine andere Adresse als die LAN-IP des Monitoring-Pi sein.
+- `AUTH_PASSWORT` und `PRIV_PASSWORT` durch starke, eigene Passwörter ersetzen. Beide müssen mindestens 8 Zeichen lang sein.
+- `security=private` erzwingt SNMPv3 mit Authentifizierung und Verschlüsselung (`authPriv`). `write-access=no` verhindert SNMP-Schreibzugriffe.
+- Die RouterOS-Benutzergruppe `read` oder die API-Berechtigung eines normalen RouterOS-Benutzers wird für SNMPv3 nicht verwendet. Die SNMPv3-Community ist eine separate Konfiguration.
+
+**Wichtig bei öffentlich erreichbarem HAMNET:** Prüfe die vorhandenen Communities:
+
+```routeros
+/snmp community print detail
+```
+
+Entferne oder beschränke insbesondere eine ungeschützte Standard-Community `public`, sofern sie nicht ausdrücklich für einen anderen Zweck gebraucht wird. Eine Community mit `security=none` ermöglicht SNMPv1/v2c ohne Verschlüsselung. Entferne sie nur, wenn keine anderen Monitoring-Systeme darauf angewiesen sind:
+
+```routeros
+/snmp community remove [find name="public"]
+```
+
+Die SNMP-Firewall sollte zusätzlich UDP-Port 161 nur vom Monitoring-Rechner erlauben und andere SNMP-Abfragen verwerfen. Bei aktivem IPv6 müssen entsprechende IPv6-Firewallregeln ebenfalls berücksichtigt werden. SNMP-Traps auf UDP 162 sind für die regulären Abfragen von Network Monitor nicht erforderlich.
+
+### MikroTik-Messwerte und OIDs
+
+Die folgenden MikroTik-OIDs sind häufig verfügbar. Die tatsächliche Unterstützung hängt vom Routermodell und der RouterOS-Version ab. Ermittle die OIDs auf dem Zielgerät mit `/system health print oid` und `/system resource print oid`; verlasse dich nicht ungeprüft auf eine OID aus einer anderen Hardwaregeneration.
+
+| Messwert | Häufig verwendete OID | Einheit / Hinweis |
+|---|---|---|
+| Board-Spannung | `1.3.6.1.4.1.14988.1.1.3.8.0` | 0,1 V; in Network Monitor Einheit `V` eintragen |
+| Board-Temperatur | `1.3.6.1.4.1.14988.1.1.3.10.0` | 0,1 °C; Einheit `°C` eintragen |
+| CPU-Last | `1.3.6.1.4.1.14988.1.1.3.11.0` | Häufig Prozent; modell-/versionsabhängig prüfen |
+| System-Uptime | `1.3.6.1.2.1.1.3.0` | SNMP-Timeticks |
+
+Beispiel: Für die Eingangsspannung des RB5009 eine SNMP-Prüfung mit OID `1.3.6.1.4.1.14988.1.1.3.8.0` und Einheit `V` anlegen. Ob der RB5009 den Wert tatsächlich bereitstellt, muss die Abfrage am konkreten Gerät bestätigen.
+
+### Andere Router und SNMP-Agenten
+
+Bei Routern anderer Hersteller ist das Grundprinzip gleich, die Konfigurationsmenüs und Befehle unterscheiden sich jedoch:
+
+1. SNMP-Agent aktivieren.
+2. Einen SNMPv3-Benutzer bzw. eine SNMPv3-Zugangskonfiguration mit Sicherheitsstufe **authPriv** anlegen.
+3. SHA-256 als Authentifizierungsalgorithmus und AES-128 als Verschlüsselung wählen, sofern unterstützt.
+4. Ausschließlich Lesezugriff erlauben und den Zugriff auf die Quell-IP des Monitoring-Rechners beschränken.
+5. UDP 161 in der Geräte-Firewall nur für diesen Monitoring-Rechner freigeben.
+6. Die herstellerspezifische OID für den gewünschten Messwert ermitteln und in Network Monitor eintragen.
+
+Die MikroTik-CLI-Befehle sind nicht auf andere Hersteller übertragbar. Bei manchen Geräten heißen SNMPv3-Benutzer, Views und Gruppen anders. Verwende die jeweilige Herstellerdokumentation. Wenn ein Router SHA-256 oder AES-128 nicht unterstützt, kann Network Monitor ihn mit der derzeit fest vorgegebenen Protokollkombination nicht abfragen.
+
+### SNMPv3 testen und Fehler beheben
+
+- Prüfe, ob UDP 161 vom Monitoring-Rechner zum Router erreichbar ist.
+- Prüfe Benutzername, Authentifizierungs- und Verschlüsselungs-Passwort sowie die aktivierten Algorithmen.
+- Prüfe, ob die Router-Community die tatsächliche Quell-IP des Monitoring-Rechners zulässt.
+- Prüfe die OID direkt am Router bzw. mit einem separaten SNMPv3-Testwerkzeug.
+- Ein Timeout bedeutet häufig, dass die Firewall, die Quell-IP-Freigabe oder die SNMPv3-Zugangsdaten nicht passen.
+
+Offizielle MikroTik-Dokumentation: [SNMP in RouterOS](https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/snmp/).
 
 ## Sicherheitshinweise
 
