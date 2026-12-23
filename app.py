@@ -842,12 +842,9 @@ def check_new():
             target = f"1.3.6.1.4.1.14988.1.1.3.100.1.3.{sensor_index}"
             snmp_unit = "V"
             snmp_min_value = request.form.get("snmp_min_value", "").strip() or "20"
-            snmp_unit = "V"
-            snmp_min_value = request.form.get("snmp_min_value", "").strip() or "20"
-        snmp_unit = locals().get("snmp_unit", request.form.get("snmp_unit", "").strip())
-        snmp_min_value = locals().get("snmp_min_value", request.form.get("snmp_min_value", "").strip())
-        snmp_unit = locals().get("snmp_unit", request.form.get("snmp_unit", "").strip())
-        snmp_min_value = locals().get("snmp_min_value", request.form.get("snmp_min_value", "").strip())
+        else:
+            snmp_unit = request.form.get("snmp_unit", "").strip()
+            snmp_min_value = request.form.get("snmp_min_value", "").strip()
         snmp_user = request.form.get("snmp_username", "").strip()
         snmp_auth = request.form.get("snmp_auth_password", "")
         snmp_priv = request.form.get("snmp_priv_password", "")
@@ -892,6 +889,11 @@ def check_edit(check_id):
         if kind == "snmp" and sensor in ("jack-voltage", "2pin-voltage"):
             sensor_index = {"jack-voltage": "7201", "2pin-voltage": "7202"}[sensor]
             target = f"1.3.6.1.4.1.14988.1.1.3.100.1.3.{sensor_index}"
+            snmp_unit = "V"
+            snmp_min_value = request.form.get("snmp_min_value", "").strip() or "20"
+        else:
+            snmp_unit = request.form.get("snmp_unit", "").strip()
+            snmp_min_value = request.form.get("snmp_min_value", "").strip()
         device_id = request.form.get("device_id", type=int)
         valid_device = db().execute("SELECT id FROM devices WHERE id=?", (device_id,)).fetchone() if device_id else None
         try:
@@ -903,6 +905,7 @@ def check_edit(check_id):
         snmp_user = request.form.get("snmp_username", "").strip()
         snmp_auth = request.form.get("snmp_auth_password", "")
         snmp_priv = request.form.get("snmp_priv_password", "")
+        snmp_auth_protocol = request.form.get("snmp_auth_protocol", "SHA1")
         valid_snmp = (kind != "snmp" or (snmp_auth_protocol in ("MD5", "SHA1", "SHA224", "SHA256", "SHA384", "SHA512") and snmp_user and re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", target.lstrip("."))
                       and (len(snmp_auth) >= 8 or check["snmp_auth_encrypted"])
                       and (len(snmp_priv) >= 8 or check["snmp_priv_encrypted"])))
