@@ -24,6 +24,15 @@
             <span class="check-name">
               <strong>{{ sensor.name }}</strong>
               <small>Index {{ sensor.index }} · OID {{ sensor.oid }}</small>
+              <span class="muted" style="display:block; margin-top:.5rem;">Warnung bei
+                <select name="sensor_threshold_operator_{{ sensor.index }}" aria-label="Grenzwert-Richtung für {{ sensor.name }}" style="display:inline-block; width:auto;">
+                  <option value="" {% if sensor.unit_code != 3 %}selected{% endif %}>keiner Grenzwertprüfung</option>
+                  <option value="<" {% if sensor.unit_code == 3 %}selected{% endif %}>Unterschreitung (&lt;)</option>
+                  <option value=">">Überschreitung (&gt;)</option>
+                </select>
+                <input type="number" name="sensor_threshold_value_{{ sensor.index }}" step="any" value="{{ '20' if sensor.unit_code == 3 else '' }}" placeholder="Grenzwert" aria-label="Grenzwert für {{ sensor.name }}" style="display:inline-block; width:8rem;">
+                {{ sensor.unit }}
+              </span>
               <input type="hidden" name="sensor_name_{{ sensor.index }}" value="{{ sensor.name }}">
               <input type="hidden" name="sensor_oid_{{ sensor.index }}" value="{{ sensor.oid }}">
               <input type="hidden" name="sensor_unit_{{ sensor.index }}" value="{{ sensor.stored_unit }}">
