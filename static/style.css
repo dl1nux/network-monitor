@@ -24,7 +24,7 @@
 .site-summary{background:#1b4777;color:#fff;border:0;border-radius:0!important;margin:0;padding:14px 16px}
 .site-summary-title{color:#fff}.site-summary-meta{color:#d5e7ff}
 .site-devices{background:transparent;padding:12px 0 0}
-.device-compact{background:#172a40;border:1px solid #52718f;border-left:4px solid #6f9fc9;border-radius:0!important}
+.device-compact{background:#172a40;border:1px solid #52718f;border-left:4px solid #6f9fc9;border-radius:0!important;margin:14px 0}
 .device-summary{background:#29445f;color:#fff;border-bottom:1px solid #6487a7}
 .device-name{color:#fff}.device-address,.device-check-count{color:#d4e2ef}
 .checks-compact{background:#101c2b}
