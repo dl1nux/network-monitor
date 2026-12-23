@@ -2,7 +2,7 @@
 {% block content %}
 <section class="panel narrow">
   <h1>SSH-Einrichtung für ein Zielgerät</h1>
-  <p>Der Assistent richtet auf einem Linux-Zielgerät den Benutzer <strong>monitor</strong> ein und installiert den öffentlichen Schlüssel des Network Monitors.</p>
+  <p>Der Assistent richtet auf einem Linux-Zielgerät den Benutzer <strong>monitor</strong> ein und installiert den öffentlichen Schlüssel des Network Monitors. Die Passworteingabe ist nur über HTTPS oder einen lokalen SSH-Tunnel freigeschaltet.</p>
   {% if success %}
     <p class="flash success">Einrichtung abgeschlossen. Der Schlüsselzugriff als monitor wurde erfolgreich getestet.</p>
     <p><strong>Ziel:</strong> {{ host }}:{{ port }} · <strong>SSH-Benutzer:</strong> monitor</p>
