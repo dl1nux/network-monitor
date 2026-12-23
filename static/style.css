@@ -62,3 +62,26 @@ button,.button,input,select,textarea,.status,.panel,.card,.flash,.alert{border-r
 .activity-message{color:#b9c9d9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(max-width:850px){.activity-row{grid-template-columns:72px 60px minmax(120px,1fr) 75px}.activity-message{grid-column:3/-1}.activity-panel{padding:10px}}
 @media(max-width:560px){.activity-heading{align-items:flex-start;flex-direction:column;gap:3px}.activity-row{grid-template-columns:65px 55px minmax(100px,1fr) 68px;gap:6px}.activity-message{grid-column:1/-1;padding-left:4px}}
+
+/* Aktivitätsliste: Zeitspalte ausreichend breit, insgesamt kompakter */
+.activity-panel{margin:10px 0 14px;padding:8px 10px}
+.activity-heading{margin-bottom:5px}
+.activity-heading h2{font-size:14px}
+.activity-log{max-height:210px}
+.activity-row{grid-template-columns:138px 66px minmax(145px,1.1fr) 76px minmax(150px,1.3fr);gap:8px;padding:4px 3px;font-size:11px;min-height:0}
+.activity-time{display:block;min-width:0;white-space:nowrap;font-size:11px;font-variant-numeric:tabular-nums}
+.activity-kind{display:block;white-space:nowrap;font-size:9px}
+.activity-description small{font-size:10px;margin-top:1px}
+.activity-state{font-size:9px}
+.activity-message{font-size:10px}
+@media(max-width:850px){
+ .activity-row{grid-template-columns:138px 60px minmax(120px,1fr) 70px;gap:7px}
+ .activity-message{grid-column:3/-1}
+}
+@media(max-width:560px){
+ .activity-row{grid-template-columns:132px 54px minmax(90px,1fr) 66px;gap:5px;padding:5px 2px}
+ .activity-time{font-size:10px}
+ .activity-message{grid-column:1/-1;padding-left:2px}
+ .activity-panel{margin:8px 0 10px;padding:7px}
+ .activity-log{max-height:190px}
+}
