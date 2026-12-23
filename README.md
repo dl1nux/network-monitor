@@ -443,6 +443,22 @@ Lege für jeden verwendeten Eingang eine eigene SNMPv3-Prüfung an und wähle de
 
 Die Sensorindizes können je nach Gerät und RouterOS-Version abweichen. Kontrolliere sie deshalb immer mit `/system/health/print` und `/system/health/print oid`, bevor du eine manuelle OID übernimmst.
 
+### MikroTik-Sensoren automatisch erkennen
+
+Bei MikroTik-Geräten mit gespeicherten SNMPv3-Zugangsdaten kann Network Monitor die verfügbaren Hardware-Sensoren automatisch ermitteln:
+
+1. Öffne in der Geräteübersicht das betreffende MikroTik-Gerät.
+2. Klicke auf **Sensoren erkennen**.
+3. Network Monitor liest die Tabelle `mtxrGaugeTable` unter `1.3.6.1.4.1.14988.1.1.3.100` per SNMPv3 aus.
+4. Angezeigt werden Sensorname, aktueller Messwert, Einheit, Index und die daraus gebildete Messwert-OID.
+5. Wähle die gewünschten Sensoren aus und lege sie gemeinsam als einzelne SNMP-Prüfungen an.
+
+Die Erkennung benötigt ausschließlich die am Gerät hinterlegten SNMPv3-Zugangsdaten mit Lesezugriff. Sie verändert keine Router-Konfiguration. Die Zugangsdaten werden weder im Browser angezeigt noch exportiert. Es werden nur vollständige Sensorzeilen übernommen, für die Name, Messwert und Einheit verfügbar sind.
+
+Die Einheiten werden gemäß MikroTik-MIB interpretiert: Celsius, U/min und Status werden direkt übernommen; Dezivolt (`dV`), Dez iampere (`dA`) und Dez i watt (`dW`) werden für die Anzeige und Auswertung durch zehn geteilt. Für automatisch angelegte Spannungssensoren wird ein Mindestwert von 20 V vorbelegt; passe ihn anschließend in der jeweiligen Prüfung an die Stromversorgung deines Geräts an. Andere Sensoren erhalten keinen automatisch erfundenen Grenzwert.
+
+Die Erkennung nutzt die standardisierte MIKROTIK-MIB-Tabelle. Sie ist daher nicht auf den RB5009 beschränkt; welche Sensoren erscheinen, hängt vom Gerätemodell und der RouterOS-Version ab. Wenn ein Gerät die Tabelle nicht bereitstellt oder SNMP den Zugriff verweigert, kann die Erkennung keine Sensoren anzeigen. Die manuelle OID-Eingabe bleibt für Sonderfälle weiterhin verfügbar.
+
 ### Andere Router und SNMP-Agenten
 
 Bei Routern anderer Hersteller ist das Grundprinzip gleich, die Konfigurationsmenüs und Befehle unterscheiden sich jedoch:
