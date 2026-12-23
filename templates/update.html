@@ -29,7 +29,12 @@
   <p>{{ status.message }}</p>
   {% if status.state in ["wartet", "läuft", "neustart"] %}
     <p class="muted">Die Aktualisierung kann einige Minuten dauern. Diese Seite aktualisiert sich automatisch.</p>
-    <meta http-equiv="refresh" content="5">
+    {% if status.state == "neustart" %}
+      <p class="muted">Der Dienst startet gerade neu. Die nächste automatische Verbindung erfolgt in 20 Sekunden.</p>
+      <meta http-equiv="refresh" content="20">
+    {% else %}
+      <meta http-equiv="refresh" content="5">
+    {% endif %}
   {% endif %}
   <form method="post" onsubmit="return confirm('Jetzt nach Updates auf GitHub suchen und diese installieren? Die Anwendung startet danach neu.');">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
