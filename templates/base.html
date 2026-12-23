@@ -5,4 +5,21 @@
 {% if current_user %}<nav><a href="{{ url_for('index') }}">Übersicht</a><a href="{{ url_for('events') }}">Ereignisse</a><a href="{{ url_for('settings') }}">Einstellungen</a><a href="{{ url_for('backup') }}">Backup / Import</a><a href="{{ url_for('update') }}">Aktualisierung</a></nav>
 <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="link">Abmelden · {{ current_user }}</button></form>{% endif %}</header>
 <main>{% for category,message in get_flashed_messages(with_categories=true) %}<div class="flash {{ category }}">{{ message }}</div>{% endfor %}{% block content %}{% endblock %}</main>
+<script>
+  // UTC-Zeitpunkte erst im Browser in die lokale Zeitzone des Betrachters umrechnen.
+  document.addEventListener("DOMContentLoaded", () => {
+    const formatter = new Intl.DateTimeFormat("de-DE", {
+      year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit",
+      hourCycle: "h23"
+    });
+    document.querySelectorAll("time.local-time[datetime]").forEach((element) => {
+      const date = new Date(element.dateTime);
+      if (!Number.isNaN(date.getTime())) {
+        element.textContent = formatter.format(date);
+        element.title = "Lokale Zeitzone: " + (Intl.DateTimeFormat().resolvedOptions().timeZone || "Browser-Zeitzone");
+      }
+    });
+  });
+</script>
 <footer>Network Monitor · Open Source · MIT</footer></body></html>
