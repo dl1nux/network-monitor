@@ -282,7 +282,7 @@ async def snmp_discover_mikrotik_async(host, username, auth_password, priv_passw
             if not name or raw_value is None or raw_unit is None:
                 continue
             try:
-                unit_match = re.search(r"(-?\\d+)(?:\\))?$", raw_unit)
+                unit_match = re.search(r"-?\d+", raw_unit)
                 if not unit_match:
                     raise ValueError("Unbekannter MIB-Einheitencode")
                 unit_code = int(unit_match.group(1))
