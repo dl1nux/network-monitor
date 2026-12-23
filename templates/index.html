@@ -2,24 +2,7 @@
 {% block content %}
 <div class="heading dashboard-heading"><div><h1>Monitoring-Übersicht</h1><p>Standorte, Geräte und Prüfungen kompakt verwalten.</p></div><div class="actions"><a class="button" href="{{ url_for('site_new') }}">+ Standort</a></div></div>
 <div class="stats compact-stats"><div><b>{{ counts.online }}</b><span>Online</span></div><div><b>{{ counts.warning }}</b><span>Warnung</span></div><div><b>{{ counts.offline }}</b><span>Offline</span></div><div><b>{{ counts.unknown }}</b><span>Unbekannt</span></div></div>
-<section class="activity-panel">
-  <div class="activity-heading"><h2>Letzte Aktivitäten</h2><span class="muted">Die letzten 25 Prüfvorgänge</span></div>
-  {% if activities %}
-  <div class="activity-log">
-    {% for item in activities %}
-    <div class="activity-row">
-      <time class="activity-time local-time" datetime="{{ item.created_at }}">{{ item.created_at }}</time>
-      <span class="activity-kind">{{ {'ping':'PING','systemd':'SYSTEMD','snmp':'SNMP'}.get(item.check_type,item.check_type|upper) }}</span>
-      <span class="activity-description"><strong>{{ item.check_name }}</strong><small>{{ item.device_name }} · {{ item.site_name }}</small></span>
-      <span class="activity-state {{ item.state }}">{{ {'online':'ONLINE','warning':'WARNUNG','offline':'OFFLINE','unknown':'UNBEKANNT'}.get(item.state,item.state|upper) }}</span>
-      <span class="activity-message">{{ item.message }}</span>
-    </div>
-    {% endfor %}
-  </div>
-  {% else %}
-  <p class="empty-inline">Noch keine Aktivitäten protokolliert. Sobald Prüfungen laufen, erscheinen sie hier.</p>
-  {% endif %}
-</section>
+<section class="activity-panel" id="activity-panel" aria-live="polite">{% include "_activity_log.html" %}</section>
 <section class="dashboard-tools"><input id="dashboard-search" type="search" placeholder="Standort, Gerät, Adresse oder Prüfung suchen …" aria-label="Suchen"><select id="filter-status" aria-label="Status"><option value="">Alle Status</option><option value="online">Online</option><option value="warning">Warnung</option><option value="offline">Offline</option><option value="unknown">Unbekannt</option></select><select id="filter-type" aria-label="Prüfungsart"><option value="">Alle Prüfungsarten</option><option value="ping">Ping</option><option value="systemd">systemd</option><option value="snmp">SNMPv3</option></select><button type="button" class="button secondary small-button" id="clear-filters">Zurücksetzen</button><span id="filter-count" class="muted" aria-live="polite"></span></section>
 <div id="dashboard-sites">
 {% for site_name, site_rows in rows|groupby('site_name') %}{% set site = site_rows[0] %}
@@ -48,6 +31,25 @@
   }count.textContent=visible+" von "+total+" Prüfungen sichtbar";
  }
  [search,status,type].forEach(el=>el.addEventListener("input",apply));document.getElementById("clear-filters").addEventListener("click",()=>{search.value="";status.value="";type.value="";apply();});apply();
+})();
+</script>
+<script>
+(() => {
+ const panel=document.getElementById("activity-panel");
+ if(!panel) return;
+ let refreshing=false;
+ async function refreshActivities(){
+  if(refreshing || document.hidden) return;
+  refreshing=true;
+  try {
+   const response=await fetch("{{ url_for('activity_fragment') }}",{headers:{"X-Requested-With":"XMLHttpRequest"},cache:"no-store"});
+   if(response.ok) panel.innerHTML=await response.text();
+  } catch(error) {
+   console.debug("Aktivitäten konnten nicht aktualisiert werden.",error);
+  } finally { refreshing=false; }
+ }
+ window.setInterval(refreshActivities,10000);
+ document.addEventListener("visibilitychange",()=>{if(!document.hidden) refreshActivities();});
 })();
 </script>
 {% endblock %}
