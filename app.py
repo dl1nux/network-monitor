@@ -515,7 +515,8 @@ def monitor_tick():
             try:
                 # Aktuellen Datensatz nach Lock-Erwerb erneut lesen: ein manueller Lauf
                 # könnte zwischenzeitlich bereits abgeschlossen sein.
-                fresh = conn.execute("""SELECT c.*,d.name AS device_name,d.address AS device_address,s.name AS site_name
+                fresh = conn.execute("""SELECT c.*,d.name AS device_name,d.address AS device_address,s.name AS site_name,
+                         m.username AS api_username,m.password_encrypted AS api_password_encrypted,m.port AS api_port,m.use_tls AS api_use_tls
                   FROM checks c JOIN devices d ON d.id=c.device_id JOIN sites s ON s.id=d.site_id LEFT JOIN mikrotik_api_credentials m ON m.device_id=d.id
                   WHERE c.id=? AND c.enabled=1""", (check["id"],)).fetchone()
                 if not fresh:
@@ -983,7 +984,7 @@ def device_new():
     if request.method == "POST":
         snmp_error = save_device_snmp_profile(None, request.form)
         if snmp_error:
-            flash(snmp_error or api_error, "error")
+            flash(snmp_error, "error")
         else:
             cur = db().execute("INSERT INTO devices(site_id,name,address,device_type,notes) VALUES(?,?,?,?,?)",
                          (request.form["site_id"], request.form["name"].strip(), request.form["address"].strip(),
