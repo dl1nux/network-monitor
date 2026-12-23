@@ -10,11 +10,11 @@
       <label>Gerät<select name="device_id" id="device_id">{% for d in devices %}<option value="{{ d.id }}" data-address="{{ d.address }}" {% if (check and check.device_id == d.id) or (not check and selected_device_id == d.id) %}selected{% endif %}>{{ d.site_name }} / {{ d.name }} ({{ d.address }})</option>{% endfor %}</select></label>
       <label>Name der Prüfung<input name="name" value="{{ check.name if check else '' }}" placeholder="Ping / nginx.service" required></label>
       <label>Prüftyp<select name="check_type" id="check_type"><option value="ping" {% if check and check.check_type == 'ping' %}selected{% endif %}>Ping (ICMP)</option><option value="systemd" {% if check and check.check_type == 'systemd' %}selected{% endif %}>systemd-Dienst über SSH</option><option value="snmp" {% if check and check.check_type == 'snmp' %}selected{% endif %}>SNMPv3 (verschlüsselt)</option></select></label>
-      <div id="target_group"><label>Ziel / Unit-Name<input name="target" id="target" value="{{ check.target if check else '' }}" placeholder="z. B. nginx.service"></label></div>
+      <div id="target_group"><label>Ziel / Unit-Name / SNMP-OID<input name="target" id="target" value="{{ check.target if check else '' }}" placeholder="z. B. nginx.service"></label></div>
       <p class="muted" id="ping_hint">Bei Ping wird automatisch die IP-Adresse des ausgewählten Geräts verwendet.</p>
       <p class="muted" id="systemd_hint" hidden>Bei systemd: Ziel = Unit-Name, z. B. nginx.service. SSH-Host kann leer bleiben; dann wird die Geräteadresse verwendet.</p>
       <div id="snmp_group" hidden>
-        <label>SNMP-OID<input name="target" id="snmp_oid" value="{{ check.target if check and check.check_type == 'snmp' else '1.3.6.1.4.1.14988.1.1.3.8.0' }}" list="snmp_oids" placeholder="1.3.6.1.4.1.14988.1.1.3.8.0"></label>
+        
         <datalist id="snmp_oids">
           <option value="1.3.6.1.4.1.14988.1.1.3.8.0">MikroTik Board-Spannung (0,1 V)</option>
           <option value="1.3.6.1.4.1.14988.1.1.3.10.0">MikroTik Board-Temperatur (0,1 °C)</option>
@@ -42,15 +42,16 @@
         const pingHint = document.getElementById("ping_hint");
         const systemdHint = document.getElementById("systemd_hint");
         const snmpGroup = document.getElementById("snmp_group");
-        const snmpOid = document.getElementById("snmp_oid");
+        const snmpOid = target;
         function updateTargetVisibility() {
           const isPing = type.value === "ping";
           const isSystemd = type.value === "systemd";
           const isSnmp = type.value === "snmp";
-          group.hidden = !isSystemd;
+          if (isSnmp && !target.value) target.value = "1.3.6.1.4.1.14988.1.1.3.8.0";
+          group.hidden = isPing;
           snmpGroup.hidden = !isSnmp;
-          target.required = isSystemd;
-          snmpOid.required = isSnmp;
+          target.required = !isPing;
+          snmpOid.placeholder = isSnmp ? "1.3.6.1.4.1.14988.1.1.3.8.0" : "z. B. nginx.service";
           pingHint.hidden = !isPing;
           systemdHint.hidden = !isSystemd;
         }
