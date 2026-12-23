@@ -441,12 +441,12 @@ Bei Routern anderer Hersteller ist das Grundprinzip gleich, die Konfigurationsme
 
 1. SNMP-Agent aktivieren.
 2. Einen SNMPv3-Benutzer bzw. eine SNMPv3-Zugangskonfiguration mit Sicherheitsstufe **authPriv** anlegen.
-3. SHA-1 als Authentifizierungsalgorithmus und AES-128 als Verschlüsselung wählen. Network Monitor verwendet derzeit SHA-1/AES-128. In RouterOS 7.24.8 sind in der WinBox-Oberfläche für die Authentifizierung MD5 und SHA1 verfügbar; wähle daher SHA1 und AES.
+3. Das vom Gerät unterstützte Authentifizierungsverfahren (bevorzugt SHA-256 oder stärker; bei RouterOS 7.24.8 ggf. SHA-1) und AES-128 als Verschlüsselung wählen. Network Monitor unterstützt MD5, SHA-1, SHA-224, SHA-256, SHA-384 und SHA-512 als auswählbare Authentifizierungsverfahren sowie AES-128 als Verschlüsselung. SHA-1 ist voreingestellt, damit ältere RouterOS-Versionen wie 7.24.8 direkt funktionieren. Wähle in der Prüfung das stärkste Verfahren, das dein Router unterstützt. In RouterOS 7.24.8 sind in der WinBox-Oberfläche für die Authentifizierung MD5 und SHA1 verfügbar; wähle daher SHA1 und AES.
 4. Ausschließlich Lesezugriff erlauben und den Zugriff auf die Quell-IP des Monitoring-Rechners beschränken.
 5. UDP 161 in der Geräte-Firewall nur für diesen Monitoring-Rechner freigeben.
 6. Die herstellerspezifische OID für den gewünschten Messwert ermitteln und in Network Monitor eintragen.
 
-Die MikroTik-CLI-Befehle sind nicht auf andere Hersteller übertragbar. Bei manchen Geräten heißen SNMPv3-Benutzer, Views und Gruppen anders. Verwende die jeweilige Herstellerdokumentation. Wenn ein Router SHA-1 oder AES-128 nicht unterstützt, kann Network Monitor ihn mit der derzeit fest vorgegebenen Protokollkombination nicht abfragen.
+Die MikroTik-CLI-Befehle sind nicht auf andere Hersteller übertragbar. Bei manchen Geräten heißen SNMPv3-Benutzer, Views und Gruppen anders. Verwende die jeweilige Herstellerdokumentation. Wenn ein Router keines der angebotenen Authentifizierungsverfahren oder AES-128 nicht unterstützt, kann Network Monitor ihn mit dieser Kombination nicht abfragen.
 
 ### SNMPv3 testen und Fehler beheben
 
