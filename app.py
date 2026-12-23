@@ -106,10 +106,10 @@ def init_db():
             last_checked TEXT DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, incident_since TEXT DEFAULT '',
             alert_message_id INTEGER DEFAULT NULL, ping_avg_ms REAL, ping_max_ms REAL, ping_count INTEGER,
             snmp_username TEXT DEFAULT '', snmp_auth_encrypted TEXT DEFAULT '', snmp_priv_encrypted TEXT DEFAULT '',
-            snmp_unit TEXT DEFAULT '', snmp_auth_protocol TEXT DEFAULT 'SHA1')""")
+            snmp_unit TEXT DEFAULT '', snmp_auth_protocol TEXT DEFAULT 'SHA1', snmp_min_value REAL)""")
         conn.execute("""INSERT INTO checks_new SELECT id,device_id,name,check_type,target,ssh_host,ssh_user,ssh_port,
             interval_seconds,failure_threshold,enabled,last_status,last_message,last_checked,failures,incident_since,
-            alert_message_id,ping_avg_ms,ping_max_ms,ping_count,snmp_username,snmp_auth_encrypted,snmp_priv_encrypted,snmp_unit,snmp_auth_protocol
+            alert_message_id,ping_avg_ms,ping_max_ms,ping_count,snmp_username,snmp_auth_encrypted,snmp_priv_encrypted,snmp_unit,snmp_auth_protocol,snmp_min_value
             FROM checks""")
         conn.execute("DROP TABLE checks")
         conn.execute("ALTER TABLE checks_new RENAME TO checks")
@@ -231,12 +231,12 @@ def run_snmp_check(check):
                 number /= 10
             elif check["snmp_unit"] == "°C" and oid == "1.3.6.1.4.1.14988.1.1.3.10.0":
                 number /= 10
+            minimum = check["snmp_min_value"] if "snmp_min_value" in check.keys() else None
+            if minimum is not None and check["snmp_unit"] == "V" and number < minimum:
+                return False, f"SNMP: Spannung {number:g} V unter Grenzwert {minimum:g} V (OID {oid})", None, None, None
             display = f"{number:g} {check['snmp_unit']}".strip()
         except (ValueError, TypeError):
             display = value
-        minimum = check["snmp_min_value"] if "snmp_min_value" in check.keys() else None
-        if minimum is not None and check["snmp_unit"] == "V" and number < minimum:
-            return False, f"SNMP: Spannung {number:g} V unter Grenzwert {minimum:g} V (OID {oid})", None, None, None
         return True, f"SNMP: {display} (OID {oid})", None, None, None
     except Exception as exc:
         return False, f"SNMP: {str(exc)[:240]}", None, None, None
