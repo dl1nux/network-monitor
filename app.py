@@ -178,14 +178,14 @@ def execute_and_record_check(conn, check):
     conn.execute("UPDATE checks SET last_status=?,last_message=?,last_checked=?,failures=?,incident_since=? WHERE id=?",
                  (status, message, checked_at, failures, incident, check["id"]))
     if status == "offline" and previous != "offline":
-        text = f"🚨 STÖRUNG\nStandort: {check['site_name']}\nGerät: {check['device_name']}\nPrüfung: {check['name']}\nStatus: {message}\nSeit: {incident}"
+        text = "\\n".join(["🚨 STÖRUNG", f"Standort: {check['site_name']}", f"Gerät: {check['device_name']}", f"Prüfung: {check['name']}", f"Status: {message}", f"Seit: {incident}"])
         mid = telegram_send(text, [[{"text": "✓ Gesehen", "callback_data": f"ack:{check['id']}"},
                                     {"text": "Jetzt prüfen", "callback_data": f"check:{check['id']}"}]])
         conn.execute("UPDATE checks SET alert_message_id=? WHERE id=?", (mid, check["id"]))
         conn.execute("INSERT INTO events(check_id,device_name,check_name,state,message,created_at) VALUES(?,?,?,?,?,?)",
                      (check["id"], check["device_name"], check["name"], "offline", message, checked_at))
     elif ok and previous == "offline":
-        text = f"✅ ENTWARNUNG\nStandort: {check['site_name']}\nGerät: {check['device_name']}\nPrüfung: {check['name']}\nWieder erreichbar.\nAusfall seit: {previous_incident or 'unbekannt'}"
+        text = "\\n".join(["✅ ENTWARNUNG", f"Standort: {check['site_name']}", f"Gerät: {check['device_name']}", f"Prüfung: {check['name']}", "Wieder erreichbar.", f"Ausfall seit: {previous_incident or 'unbekannt'}"])
         telegram_send(text)
         conn.execute("INSERT INTO events(check_id,device_name,check_name,state,message,created_at) VALUES(?,?,?,?,?,?)",
                      (check["id"], check["device_name"], check["name"], "online", message, checked_at))
