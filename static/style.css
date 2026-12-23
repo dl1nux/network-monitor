@@ -99,3 +99,6 @@ body{--ui-accent:var(--ui-accent,#3984d6)}
 a,.link{color:var(--ui-accent)}
 .button,button{background:var(--ui-accent)}
 .accent-swatch:focus,.accent-swatch:hover{outline-color:var(--ui-accent)}
+
+/* Einstellbare Seiten-Hintergrundfarbe */
+body{background:var(--page-bg,var(--bg))}
