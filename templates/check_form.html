@@ -19,7 +19,7 @@
       <p class="muted" id="ping_hint">Bei Ping wird automatisch die IP-Adresse des ausgewählten Geräts verwendet.</p>
       <p class="muted" id="systemd_hint" hidden>Bei systemd: Ziel = Unit-Name, z. B. nginx.service. SSH-Host kann leer bleiben; dann wird die Geräteadresse verwendet.</p>
       <div id="rssi_group" hidden>
-<p class="muted">Die MAC-Adresse der Gegenstelle wird im Ziel-Feld eingetragen. Ist sie nicht mehr in der Registrierungstabelle vorhanden, gilt die Verbindung als unterbrochen.</p>
+<p class="muted">Wähle eine aktuell registrierte WLAN-Gegenstelle aus. Die MAC-Adresse wird als Prüfziel übernommen. Nicht mehr registrierte Gegenstellen lösen einen Verbindungsverlust aus.</p><button type="button" class="secondary" id="rssi-load-peers">WLAN-Gegenstellen laden</button><label>Erkannte Gegenstelle<select id="rssi-peer-select"><option value="">Bitte zuerst Gegenstellen laden …</option></select></label><p class="muted" id="rssi-peer-status" role="status"></p>
 <label>RSSI-Grenzwert (optional)<select name="rssi_threshold_operator">
 <option value="">Kein Grenzwert</option>
 <option value="<" {% if check and check.check_type == "mikrotik_rssi" and check.snmp_threshold_operator == "<" %}selected{% endif %}>Unterschreitung</option>
@@ -83,6 +83,26 @@
         const systemdHint = document.getElementById("systemd_hint");
         const snmpGroup = document.getElementById("snmp_group");
         const rssiGroup = document.getElementById("rssi_group");
+        const peerButton = document.getElementById("rssi-load-peers");
+        const peerSelect = document.getElementById("rssi-peer-select");
+        const peerStatus = document.getElementById("rssi-peer-status");
+        async function loadRssiPeers() {
+          peerButton.disabled = true; peerStatus.textContent = "Lade WLAN-Gegenstellen …";
+          try {
+            const response = await fetch("/api/devices/" + deviceSelect.value + "/mikrotik-peers");
+            const data = await response.json();
+            peerSelect.innerHTML = '<option value="">Bitte auswählen …</option>';
+            for (const peer of (data.peers || [])) {
+              const option = document.createElement("option"); option.value = peer.mac;
+              option.textContent = peer.mac + (peer.interface ? " · " + peer.interface : "") + (peer.ssid ? " · " + peer.ssid : "") + (peer.signal ? " · " + peer.signal : "");
+              peerSelect.appendChild(option);
+            }
+            peerStatus.textContent = data.ok ? (data.peers.length ? data.peers.length + " Gegenstelle(n) gefunden." : "Keine registrierten Gegenstellen gefunden.") : (data.message || "Abruf fehlgeschlagen.");
+          } catch (error) { peerStatus.textContent = "Abruf fehlgeschlagen: " + error; }
+          finally { peerButton.disabled = false; }
+        }
+        peerButton.addEventListener("click", loadRssiPeers);
+        peerSelect.addEventListener("change", () => { if (peerSelect.value) target.value = peerSelect.value; });
         const snmpOid = target;
         const sensor = document.getElementById("snmp_sensor");
         const unit = document.getElementById("snmp_unit");
@@ -119,7 +139,8 @@
           pingHint.hidden = !isPing;
           systemdHint.hidden = !isSystemd;
         }
-        type.addEventListener("change", updateTargetVisibility);
+        type.addEventListener("change", () => { updateTargetVisibility(); if (type.value === "mikrotik_rssi") loadRssiPeers(); });
+        deviceSelect.addEventListener("change", () => { if (type.value === "mikrotik_rssi") loadRssiPeers(); });
         updateTargetVisibility();
         updateDiscovery();
       })();
