@@ -361,11 +361,26 @@ def run_snmp_check(check):
         return False, f"SNMP: {str(exc)[:240]}", None, None, None
 
 
+def fetch_mikrotik_wireless_peers(host, username, password, port=8728, use_tls=False):
+    from librouteros import connect
+    wrapper = (lambda sock: ssl.create_default_context().wrap_socket(sock, server_hostname=host)) if use_tls else None
+    api = connect(host=host, username=username, password=password, port=int(port or 8728), timeout=6, ssl_wrapper=wrapper)
+    try:
+        found = {}
+        for path in ('/interface/wireless/registration-table', '/interface/wifi/registration-table'):
+            try:
+                for row in api.path(path):
+                    mac = str(row.get('mac-address', '')).strip().lower()
+                    if mac: found[(mac, str(row.get('interface', '')))] = {'mac': mac, 'interface': str(row.get('interface', '')), 'ssid': str(row.get('ssid', '')), 'signal': str(row.get('signal-strength') or row.get('signal') or '')}
+            except Exception: pass
+        return sorted(found.values(), key=lambda p: (p['interface'], p['mac']))
+    finally: api.close()
+
 def run_mikrotik_rssi_check(check):
     from librouteros import connect
     host = check['device_address']
     try:
-        api = connect(host=host, username=check['api_username'], password=decrypt_snmp_secret(check['api_password_encrypted']), port=int(check['api_port'] or 8728), timeout=5, ssl_wrapper=ssl.create_default_context() if check['api_use_tls'] else None)
+        api = connect(host=host, username=check['api_username'], password=decrypt_snmp_secret(check['api_password_encrypted']), port=int(check['api_port'] or 8728), timeout=5, ssl_wrapper=(lambda sock: ssl.create_default_context().wrap_socket(sock, server_hostname=host)) if check['api_use_tls'] else None)
         try:
             peers = []
             for path in ('/interface/wireless/registration-table', '/interface/wifi/registration-table'):
@@ -917,19 +932,15 @@ def site_delete(site_id):
 
 
 def save_mikrotik_api_profile(device_id, form):
-    username = form.get('api_username', '').strip()
+    username = form.get('api_username', '').strip() or 'monitoring'
     password = form.get('api_password', '')
-    if not username and not password: return None
-    if not username: return 'Bitte einen MikroTik-API-Benutzernamen angeben.'
     try:
         port = int(form.get('api_port', 8728))
         if not 1 <= port <= 65535: raise ValueError()
     except ValueError: return 'Ungültiger MikroTik-API-Port.'
     old = db().execute('SELECT * FROM mikrotik_api_credentials WHERE device_id=?', (device_id,)).fetchone()
-    if password: encrypted = encrypt_snmp_secret(password)
-    elif old: encrypted = old['password_encrypted']
-    else: return 'Bitte ein API-Passwort angeben.'
-    db().execute('INSERT INTO mikrotik_api_credentials(device_id,username,password_encrypted,port,use_tls) VALUES(?,?,?,?,?) ON CONFLICT(device_id) DO UPDATE SET username=excluded.username,password_encrypted=excluded.password_encrypted,port=excluded.port,use_tls=excluded.use_tls', (device_id, username, encrypted, port, 1 if form.get('api_use_tls') else 0))
+    encrypted = encrypt_snmp_secret(password) if password else (old['password_encrypted'] if old else encrypt_snmp_secret(''))
+    db().execute('''INSERT INTO mikrotik_api_credentials(device_id,username,password_encrypted,port,use_tls) VALUES(?,?,?,?,?) ON CONFLICT(device_id) DO UPDATE SET username=excluded.username,password_encrypted=excluded.password_encrypted,port=excluded.port,use_tls=excluded.use_tls''', (device_id, username, encrypted, port, 1 if form.get('api_use_tls') else 0))
     return None
 
 def save_device_snmp_profile(device_id, form):
@@ -987,7 +998,7 @@ def device_new():
     selected_site_id = request.args.get("site_id", type=int)
     if selected_site_id not in {site["id"] for site in sites}:
         selected_site_id = sites[0]["id"] if sites else None
-    return render_template("device_form.html", sites=sites, selected_site_id=selected_site_id, snmp_profile=None)
+    return render_template("device_form.html", sites=sites, selected_site_id=selected_site_id, snmp_profile=None, api_profile=None)
 
 
 @app.route("/devices/<int:device_id>/edit", methods=["GET", "POST"])
@@ -1012,7 +1023,7 @@ def device_edit(device_id):
             snmp_error = save_device_snmp_profile(device_id, request.form)
             api_error = save_mikrotik_api_profile(device_id, request.form)
             if snmp_error or api_error:
-                flash(snmp_error, "error")
+                flash(snmp_error or api_error, "error")
             else:
                 db().execute("UPDATE devices SET site_id=?,name=?,address=?,device_type=?,notes=? WHERE id=?",
                              (site_id, name, address, device_type, request.form.get("notes", "").strip(), device_id))
@@ -1026,6 +1037,29 @@ def device_edit(device_id):
 
 
 
+@app.post("/devices/<int:device_id>/mikrotik-api-test")
+@logged_in
+def mikrotik_api_test(device_id):
+    device = db().execute("SELECT * FROM devices WHERE id=?", (device_id,)).fetchone()
+    profile = db().execute("SELECT * FROM mikrotik_api_credentials WHERE device_id=?", (device_id,)).fetchone()
+    if not device or not profile: return jsonify({"ok": False, "message": "Gerät oder API-Zugangsdaten fehlen."}), 404
+    try:
+        peers = fetch_mikrotik_wireless_peers(device["address"], profile["username"], decrypt_snmp_secret(profile["password_encrypted"]), profile["port"], bool(profile["use_tls"]))
+        return jsonify({"ok": True, "message": "API-Verbindung erfolgreich; " + str(len(peers)) + " WLAN-Gegenstelle(n) gefunden.", "peers": peers})
+    except Exception as exc:
+        app.logger.warning("MikroTik API test failed for device %s: %s", device_id, exc)
+        return jsonify({"ok": False, "message": "Verbindung fehlgeschlagen: " + str(exc)[:220]}), 400
+
+@app.get("/api/devices/<int:device_id>/mikrotik-peers")
+@logged_in
+def mikrotik_peers(device_id):
+    device = db().execute("SELECT * FROM devices WHERE id=?", (device_id,)).fetchone()
+    profile = db().execute("SELECT * FROM mikrotik_api_credentials WHERE device_id=?", (device_id,)).fetchone()
+    if not device or not profile: return jsonify({"ok": False, "message": "Keine API-Zugangsdaten hinterlegt.", "peers": []}), 404
+    try:
+        peers = fetch_mikrotik_wireless_peers(device["address"], profile["username"], decrypt_snmp_secret(profile["password_encrypted"]), profile["port"], bool(profile["use_tls"]))
+        return jsonify({"ok": True, "peers": peers})
+    except Exception as exc: return jsonify({"ok": False, "message": str(exc)[:220], "peers": []}), 400
 @app.route("/devices/<int:device_id>/snmp-discovery", methods=["GET", "POST"])
 @logged_in
 def device_snmp_discovery(device_id):
