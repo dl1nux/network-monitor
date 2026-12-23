@@ -146,51 +146,85 @@ def record_event(check, device_name, state, message):
     db().commit()
 
 
+check_locks = {}
+check_locks_guard = threading.Lock()
+
+
+def check_lock(check_id):
+    with check_locks_guard:
+        return check_locks.setdefault(check_id, threading.Lock())
+
+
+def execute_and_record_check(conn, check):
+    """Führt eine Prüfung aus und aktualisiert Status, Ereignisse und Telegram-Alarme."""
+    ok, message = run_check(check)
+    previous = check["last_status"]
+    failures = 0 if ok else check["failures"] + 1
+    status = "online" if ok else ("offline" if failures >= check["failure_threshold"] else "warning")
+    incident = check["incident_since"]
+    previous_incident = incident
+    if not ok and failures >= check["failure_threshold"] and not incident:
+        incident = now()
+    if ok:
+        incident = ""
+    checked_at = now()
+    conn.execute("UPDATE checks SET last_status=?,last_message=?,last_checked=?,failures=?,incident_since=? WHERE id=?",
+                 (status, message, checked_at, failures, incident, check["id"]))
+    if status == "offline" and previous != "offline":
+        text = f"🚨 STÖRUNG\\nStandort: {check['site_name']}\\nGerät: {check['device_name']}\\nPrüfung: {check['name']}\\nStatus: {message}\\nSeit: {incident}"
+        mid = telegram_send(text, [[{"text": "✓ Gesehen", "callback_data": f"ack:{check['id']}"},
+                                    {"text": "Jetzt prüfen", "callback_data": f"check:{check['id']}"}]])
+        conn.execute("UPDATE checks SET alert_message_id=? WHERE id=?", (mid, check["id"]))
+        conn.execute("INSERT INTO events(check_id,device_name,check_name,state,message,created_at) VALUES(?,?,?,?,?,?)",
+                     (check["id"], check["device_name"], check["name"], "offline", message, checked_at))
+    elif ok and previous == "offline":
+        text = f"✅ ENTWARNUNG\\nStandort: {check['site_name']}\\nGerät: {check['device_name']}\\nPrüfung: {check['name']}\\nWieder erreichbar.\\nAusfall seit: {previous_incident or 'unbekannt'}"
+        telegram_send(text)
+        conn.execute("INSERT INTO events(check_id,device_name,check_name,state,message,created_at) VALUES(?,?,?,?,?,?)",
+                     (check["id"], check["device_name"], check["name"], "online", message, checked_at))
+    conn.commit()
+    return status, message
+
+
 def monitor_tick():
-    # Own connection: scheduler runs outside Flask request context.
+    # Eigene Verbindung: der Scheduler läuft außerhalb eines Flask-Request-Kontexts.
     conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
     try:
         checks = conn.execute("""SELECT c.*,d.name AS device_name,d.address AS device_address,s.name AS site_name
           FROM checks c JOIN devices d ON d.id=c.device_id JOIN sites s ON s.id=d.site_id
           WHERE c.enabled=1""").fetchall()
-        current = time.time()
-        for c in checks:
-            if c["last_checked"]:
+        for check in checks:
+            if check["last_checked"]:
                 try:
-                    elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(c["last_checked"])).total_seconds()
-                    if elapsed < c["interval_seconds"]:
+                    elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(check["last_checked"])).total_seconds()
+                    if elapsed < check["interval_seconds"]:
                         continue
                 except ValueError:
                     pass
-            # Close the scheduler connection before helper functions that use Flask's DB.
-            ok, message = run_check(c)
-            previous = c["last_status"]
-            failures = 0 if ok else c["failures"] + 1
-            status = "online" if ok else ("offline" if failures >= c["failure_threshold"] else "warning")
-            incident = c["incident_since"]
-            previous_incident = incident
-            if not ok and failures >= c["failure_threshold"] and not incident:
-                incident = now()
-            if ok:
-                incident = ""
-            conn.execute("UPDATE checks SET last_status=?,last_message=?,last_checked=?,failures=?,incident_since=? WHERE id=?",
-                         (status, message, now(), failures, incident, c["id"]))
-            if status == "offline" and previous != "offline":
-                text = f"🚨 STÖRUNG\nStandort: {c['site_name']}\nGerät: {c['device_name']}\nPrüfung: {c['name']}\nStatus: {message}\nSeit: {incident}"
-                mid = telegram_send(text, [[{"text": "✓ Gesehen", "callback_data": f"ack:{c['id']}"},
-                                            {"text": "Jetzt prüfen", "callback_data": f"check:{c['id']}"}]])
-                conn.execute("UPDATE checks SET alert_message_id=? WHERE id=?", (mid, c["id"]))
-                conn.execute("INSERT INTO events(check_id,device_name,check_name,state,message,created_at) VALUES(?,?,?,?,?,?)",
-                             (c["id"], c["device_name"], c["name"], "offline", message, now()))
-            elif ok and previous == "offline":
-                text = f"✅ ENTWARNUNG\nStandort: {c['site_name']}\nGerät: {c['device_name']}\nPrüfung: {c['name']}\nWieder erreichbar.\nAusfall seit: {previous_incident or 'unbekannt'}"
-                telegram_send(text)
-                conn.execute("INSERT INTO events(check_id,device_name,check_name,state,message,created_at) VALUES(?,?,?,?,?,?)",
-                             (c["id"], c["device_name"], c["name"], "online", message, now()))
-            conn.commit()
-    except Exception:
-        app.logger.exception("Monitoring tick failed")
+            lock = check_lock(check["id"])
+            if not lock.acquire(blocking=False):
+                continue
+            try:
+                # Aktuellen Datensatz nach Lock-Erwerb erneut lesen: ein manueller Lauf
+                # könnte zwischenzeitlich bereits abgeschlossen sein.
+                fresh = conn.execute("""SELECT c.*,d.name AS device_name,d.address AS device_address,s.name AS site_name
+                  FROM checks c JOIN devices d ON d.id=c.device_id JOIN sites s ON s.id=d.site_id
+                  WHERE c.id=? AND c.enabled=1""", (check["id"],)).fetchone()
+                if not fresh:
+                    continue
+                if fresh["last_checked"]:
+                    try:
+                        elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(fresh["last_checked"])).total_seconds()
+                        if elapsed < fresh["interval_seconds"]:
+                            continue
+                    except ValueError:
+                        pass
+                execute_and_record_check(conn, fresh)
+            except Exception:
+                app.logger.exception("Monitoring check %s failed", check["id"])
+            finally:
+                lock.release()
     finally:
         conn.close()
 
@@ -443,6 +477,30 @@ def check_edit(check_id):
             flash("Prüfung wurde aktualisiert.", "success")
             return redirect(url_for("index"))
     return render_template("check_form.html", devices=devices, check=check, editing=True)
+
+
+@app.post("/checks/<int:check_id>/run")
+@logged_in
+def check_run_now(check_id):
+    check = db().execute("""SELECT c.*,d.name AS device_name,d.address AS device_address,s.name AS site_name
+      FROM checks c JOIN devices d ON d.id=c.device_id JOIN sites s ON s.id=d.site_id
+      WHERE c.id=?""", (check_id,)).fetchone()
+    if check is None:
+        flash("Prüfung nicht gefunden.", "error")
+        return redirect(url_for("index"))
+    lock = check_lock(check_id)
+    if not lock.acquire(blocking=False):
+        flash("Diese Prüfung läuft bereits. Bitte warte einen Moment.", "error")
+        return redirect(url_for("index"))
+    try:
+        status, message = execute_and_record_check(db(), check)
+        flash(f"Sofortprüfung abgeschlossen: {status.upper()} – {message}", "success" if status == "online" else "error")
+    except Exception:
+        app.logger.exception("Manuelle Prüfung %s fehlgeschlagen", check_id)
+        flash("Die Sofortprüfung ist fehlgeschlagen. Details stehen im Dienstprotokoll.", "error")
+    finally:
+        lock.release()
+    return redirect(url_for("index"))
 
 
 @app.route("/checks/<int:check_id>/toggle", methods=["POST"])
