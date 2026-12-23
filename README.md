@@ -179,25 +179,53 @@ Nur die hier eingetragenen Benutzer dürfen Bot-Aktionen über die Inline-Schalt
    - **systemd:** SSH-Host, SSH-Benutzer, optionaler Port, Name der systemd-Unit und Prüfintervall. Richte vorher die SSH-Schlüsselanmeldung vom Monitoring-Rechner zum Zielsystem ein.
 4. Verwende für SSH einen eigenen Benutzer mit möglichst wenigen Rechten und einen dedizierten SSH-Schlüssel. Hinterlege den Host-Schlüssel des Zielsystems in der Datei `known_hosts` des Dienstbenutzers. Deaktiviere keinesfalls die Host-Schlüsselprüfung. Die entfernte Prüfung liest ausschließlich den systemd-Status aus; sie startet keine Dienste neu.
 
-Beispiel für die SSH-Einrichtung (auf dem Monitoring-Rechner als Dienstbenutzer ausführen):
-
-```bash
-ssh-keygen -t ed25519 -f ~/.ssh/network_monitor_ed25519
-ssh-copy-id -i ~/.ssh/network_monitor_ed25519.pub monitor@192.0.2.10
-ssh monitor@192.0.2.10 'systemctl show nginx.service --property=ActiveState --value'
-```
-
-Die MVP-Version verwendet den SSH-Schlüssel, der dem Dienstbenutzer zur Verfügung steht. Falls ein bestimmter Schlüssel benötigt wird, kannst du ihn in der SSH-Client-Konfiguration für den jeweiligen Host festlegen (zum Beispiel in `~/.ssh/config`). Achte dabei auf restriktive Dateiberechtigungen.
+Die vollständige manuelle Einrichtung – einschließlich der einmaligen Schlüsselerzeugung und der Schritte, die für jeden Client wiederholt werden – ist im folgenden Abschnitt beschrieben: [SSH-Schlüssel manuell einrichten](#ssh-schlüssel-manuell-einrichten-debian--raspberry-pi-os).
 
 ## SSH-Schlüssel manuell einrichten (Debian / Raspberry Pi OS)
 
-Für Prüfungen vom Typ **systemd** verbindet sich Network Monitor per OpenSSH vom Monitoring-Rechner mit dem Zielgerät. Die Anwendung verwendet dabei den SSH-Benutzer und Port aus der Prüfungsdefinition, den Standard-SSH-Schlüssel des Dienstkontos sowie dessen `known_hosts`. Die Verbindung läuft im Batch-Modus; eine Passwortabfrage während der Prüfung ist nicht möglich. Die Host-Schlüsselprüfung bleibt ausdrücklich aktiviert.
+Network Monitor verbindet sich für Prüfungen vom Typ **systemd** per SSH vom Monitoring-Rechner mit dem Zielgerät. Die Anwendung verwendet den Standard-SSH-Schlüssel des Dienstkontos `network-monitor` und dessen `known_hosts`. Die Verbindung läuft ohne interaktive Passwortabfrage; die Host-Schlüsselprüfung bleibt aktiviert.
 
-Die folgenden Schritte richten die Schlüsselanmeldung manuell ein. Sie gelten für Debian-basierte Zielsysteme wie Debian und Raspberry Pi OS.
+**Wichtig: Das Schlüsselpaar wird nur einmal auf dem Monitoring-Rechner erzeugt.** Für jeden weiteren zu überwachenden Client werden nur der öffentliche Schlüssel auf dem Client hinterlegt und dessen eigener Host-Fingerprint auf dem Monitoring-Rechner gespeichert. Es wird ausdrücklich **kein neues Schlüsselpaar pro Client** erzeugt.
 
-### 1. SSH-Server auf dem Zielgerät installieren
+Die Anleitung gilt für Debian-basierte Zielsysteme wie Debian und Raspberry Pi OS.
 
-Auf dem Zielgerät (hier beispielhaft `10.0.0.100`) lokal oder über einen bereits vorhandenen Administrationszugang ausführen:
+### A. Einmalige Einrichtung auf dem Monitoring-Rechner
+
+Diese Schritte führst du nur einmal aus – auch dann, wenn später viele Clients hinzukommen.
+
+#### 1. SSH-Verzeichnis und Schlüsselpaar anlegen
+
+Die Schlüssel müssen dem Linux-Dienstkonto `network-monitor` gehören. Auf dem Monitoring-Rechner ausführen:
+
+```bash
+sudo install -d -o network-monitor -g network-monitor -m 700 /var/lib/network-monitor/.ssh
+sudo -u network-monitor -H ssh-keygen -t ed25519 -f /var/lib/network-monitor/.ssh/id_ed25519 -N ""
+```
+
+Es entstehen zwei Dateien:
+
+- `/var/lib/network-monitor/.ssh/id_ed25519` – **privater Schlüssel**. Er bleibt ausschließlich auf dem Monitoring-Rechner und darf niemals kopiert oder weitergegeben werden.
+- `/var/lib/network-monitor/.ssh/id_ed25519.pub` – **öffentlicher Schlüssel**. Diesen Schlüssel trägst du auf jedem zu überwachenden Client ein.
+
+Der Schlüssel hat kein zusätzliches Passwort, damit der Dienst Prüfungen automatisch ausführen kann. Schütze deshalb den privaten Schlüssel besonders sorgfältig; die Dateirechte des SSH-Verzeichnisses dürfen nicht gelockert werden.
+
+#### 2. Öffentlichen Schlüssel anzeigen
+
+Wenn du einen neuen Client einrichtest, brauchst du den Inhalt der öffentlichen Schlüsseldatei. Du kannst ihn jederzeit so anzeigen:
+
+```bash
+sudo cat /var/lib/network-monitor/.ssh/id_ed25519.pub
+```
+
+Kopiere die vollständige einzelne Zeile. Nur diese `.pub`-Zeile darf auf die Zielgeräte übertragen werden.
+
+### B. Einrichtung auf jedem zu überwachenden Client
+
+Wiederhole diesen Abschnitt für **jeden** Linux-Client, den du per systemd-Prüfung überwachen möchtest. Ersetze `10.0.0.100` jeweils durch die IP-Adresse oder den DNS-Namen des betreffenden Clients.
+
+#### 1. SSH-Server installieren und aktivieren
+
+Auf dem Zielgerät lokal oder über einen bereits vorhandenen Administrationszugang ausführen:
 
 ```bash
 sudo apt update
@@ -206,38 +234,45 @@ sudo systemctl enable --now ssh
 sudo systemctl status ssh
 ```
 
-Der Dienst sollte als `active (running)` angezeigt werden. Stelle außerdem sicher, dass der SSH-Port (standardmäßig TCP 22) vom Network-Monitor-Rechner aus erreichbar ist.
+Der Dienst sollte als `active (running)` angezeigt werden. Stelle sicher, dass der Monitoring-Rechner den SSH-Port erreichen kann (standardmäßig TCP 22).
 
-### 2. Dedizierten Benutzer für die Überwachung anlegen
+#### 2. Überwachungsbenutzer anlegen (falls noch nicht vorhanden)
 
-Auf dem Zielgerät einen eigenen, nicht privilegierten Benutzer anlegen:
-
-```bash
-sudo adduser --disabled-password --gecos "" monitor
-```
-
-Für die derzeitige Network-Monitor-Version genügt bei üblichen systemd-Systemdiensten normalerweise ein normaler Benutzer: Der Befehl `systemctl show UNIT --property=ActiveState --value` liest den Aktivierungsstatus aus, ohne den Dienst zu verändern oder Root-Rechte zu benötigen. Verwende daher **keine pauschale sudoers-Regel** und erteile dem Benutzer keine Administratorrechte. Falls eine spezielle Unit oder eine abweichende Systemkonfiguration die Abfrage verweigert, prüfe die konkrete Berechtigung separat, statt pauschal `NOPASSWD: ALL` einzurichten.
-
-### 3. SSH-Schlüssel auf dem Monitoring-Rechner erzeugen
-
-Die Schlüssel müssen dem Linux-Dienstkonto `network-monitor` gehören, unter dem die Anwendung läuft. Auf dem Monitoring-Rechner ausführen:
+Auf dem Zielgerät:
 
 ```bash
-sudo -u network-monitor -H ssh-keygen -t ed25519 -f /var/lib/network-monitor/.ssh/id_ed25519 -N ""
+id monitor || sudo adduser --disabled-password --gecos "" monitor
 ```
 
-Falls das Verzeichnis noch nicht existiert:
+Der Befehl legt den Benutzer nur an, wenn er noch nicht existiert. Für übliche systemd-Systemdienste genügt ein normaler, nicht privilegierter Benutzer. `systemctl show UNIT --property=ActiveState --value` liest den Status aus und verändert den Dienst nicht. Verwende keine pauschale sudoers-Regel und gib dem Benutzer keine Administratorrechte.
+
+#### 3. Öffentlichen Schlüssel auf diesem Client hinterlegen
+
+Auf dem Monitoring-Rechner den öffentlichen Schlüssel anzeigen (siehe Abschnitt A.2):
 
 ```bash
-sudo install -d -o network-monitor -g network-monitor -m 700 /var/lib/network-monitor/.ssh
-sudo -u network-monitor -H ssh-keygen -t ed25519 -f /var/lib/network-monitor/.ssh/id_ed25519 -N ""
+sudo cat /var/lib/network-monitor/.ssh/id_ed25519.pub
 ```
 
-Der private Schlüssel bleibt ausschließlich auf dem Monitoring-Rechner. Gib die Datei `/var/lib/network-monitor/.ssh/id_ed25519` niemals weiter. Nur die Datei mit der Endung `.pub` darf auf das Zielgerät kopiert werden.
+Auf dem Zielgerät als Administrator die SSH-Dateien für den Benutzer `monitor` anlegen:
 
-### 4. Hostschlüssel des Zielgeräts verifizieren
+```bash
+sudo install -d -o monitor -g monitor -m 700 /home/monitor/.ssh
+sudo nano /home/monitor/.ssh/authorized_keys
+```
 
-Bevor der Monitoring-Rechner dem Zielgerät vertraut, vergleiche dessen SSH-Host-Fingerabdruck über einen unabhängigen, vertrauenswürdigen Weg.
+Füge in `authorized_keys` den vollständigen öffentlichen Schlüssel aus Abschnitt A.2 als **eine einzelne Zeile** ein. Danach auf dem Zielgerät die Rechte setzen:
+
+```bash
+sudo chown monitor:monitor /home/monitor/.ssh/authorized_keys
+sudo chmod 600 /home/monitor/.ssh/authorized_keys
+```
+
+Das wiederholst du auf jedem Client mit demselben öffentlichen Schlüssel. Der private Schlüssel wird niemals auf einen Client kopiert.
+
+#### 4. Host-Fingerprint dieses Clients prüfen und speichern
+
+Jeder Client besitzt einen eigenen SSH-Hostschlüssel. Bevor du ihm vom Monitoring-Rechner aus vertraust, vergleiche den Fingerabdruck über einen unabhängigen, vertrauenswürdigen Weg.
 
 Auf dem Zielgerät:
 
@@ -245,13 +280,13 @@ Auf dem Zielgerät:
 sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 ```
 
-Auf dem Monitoring-Rechner den vom Netzwerk angebotenen Fingerabdruck anzeigen:
+Auf dem Monitoring-Rechner – die Adresse durch die des gerade eingerichteten Clients ersetzen:
 
 ```bash
 ssh-keyscan -t ed25519 10.0.0.100 2>/dev/null | ssh-keygen -lf -
 ```
 
-**Nur wenn beide Fingerabdrücke exakt übereinstimmen**, den Hostschlüssel für das Dienstkonto speichern. Bei abweichenden Fingerabdrücken nicht fortfahren, sondern Ursache klären.
+**Nur wenn beide Fingerabdrücke exakt übereinstimmen**, speichere den Hostschlüssel für das Dienstkonto auf dem Monitoring-Rechner:
 
 ```bash
 sudo -u network-monitor -H sh -c 'umask 077; ssh-keyscan -H -t ed25519 10.0.0.100 >> /var/lib/network-monitor/.ssh/known_hosts'
@@ -259,38 +294,11 @@ sudo chown network-monitor:network-monitor /var/lib/network-monitor/.ssh/known_h
 sudo chmod 600 /var/lib/network-monitor/.ssh/known_hosts
 ```
 
-`ssh-keyscan` allein verifiziert keinen Server. Der Sicherheitsgewinn entsteht erst durch den vorherigen unabhängigen Fingerabdruckvergleich.
+Wiederhole den Fingerprintvergleich und das Speichern für jeden neuen Client. Die Datei `known_hosts` enthält anschließend die Hostschlüssel aller eingerichteten Clients. `ssh-keyscan` allein verifiziert keinen Server – entscheidend ist der vorherige unabhängige Vergleich. Bei abweichenden Fingerprints nicht fortfahren, sondern die Ursache klären.
 
-### 5. Öffentlichen Schlüssel zum Zielgerät übertragen
+#### 5. SSH-Verbindung testen
 
-Auf dem Monitoring-Rechner:
-
-```bash
-sudo -u network-monitor -H ssh-copy-id -i /var/lib/network-monitor/.ssh/id_ed25519.pub monitor@10.0.0.100
-```
-
-`ssh-copy-id` fragt gegebenenfalls einmalig nach dem Passwort des Zielbenutzers. Da der Benutzer in Schritt 2 ohne Passwort angelegt wurde, muss dafür vorübergehend ein Passwort gesetzt oder der öffentliche Schlüssel auf einem anderen administrativen Weg in `/home/monitor/.ssh/authorized_keys` eingetragen werden.
-
-Wenn du den Schlüssel manuell auf dem Zielgerät eintragen möchtest, zeige auf dem Monitoring-Rechner den öffentlichen Schlüssel an:
-
-```bash
-sudo cat /var/lib/network-monitor/.ssh/id_ed25519.pub
-```
-
-Auf dem Zielgerät als Administrator den Schlüssel in `/home/monitor/.ssh/authorized_keys` eintragen und die Rechte setzen:
-
-```bash
-sudo install -d -o monitor -g monitor -m 700 /home/monitor/.ssh
-sudo nano /home/monitor/.ssh/authorized_keys
-sudo chown monitor:monitor /home/monitor/.ssh/authorized_keys
-sudo chmod 600 /home/monitor/.ssh/authorized_keys
-```
-
-Füge dort den vollständigen öffentlichen Schlüssel als einzelne Zeile ein.
-
-### 6. Verbindung testen und Prüfung anlegen
-
-Teste die Anmeldung vom Monitoring-Rechner als Dienstkonto:
+Auf dem Monitoring-Rechner den Hostnamen bzw. die IP des gerade eingerichteten Clients einsetzen:
 
 ```bash
 sudo -u network-monitor -H ssh -o BatchMode=yes -o StrictHostKeyChecking=yes monitor@10.0.0.100 'systemctl show ssh.service --property=ActiveState --value'
@@ -298,16 +306,28 @@ sudo -u network-monitor -H ssh -o BatchMode=yes -o StrictHostKeyChecking=yes mon
 
 Bei Erfolg sollte beispielsweise `active` ausgegeben werden. Schlägt der Test fehl, kontrolliere Benutzername, Netzwerk/Firewall, Dateirechte, `known_hosts` und die SSH-Protokolle auf dem Zielgerät (`sudo journalctl -u ssh`).
 
-Lege anschließend in Network Monitor eine Prüfung vom Typ **systemd** an und trage ein:
+#### 6. Prüfung in Network Monitor anlegen
 
-- **SSH-Host:** IP-Adresse oder DNS-Name des Zielgeräts (z. B. `10.0.0.100`).
+Lege für den Client eine Prüfung vom Typ **systemd** an und trage ein:
+
+- **SSH-Host:** IP-Adresse oder DNS-Name des Clients (z. B. `10.0.0.100`).
 - **SSH-Benutzer:** `monitor`.
 - **SSH-Port:** `22` (oder den tatsächlich konfigurierten Port).
 - **Prüfziel / Unit:** Name einer systemd-Unit, z. B. `ssh.service` oder `nginx.service`.
 
 Die Anwendung führt auf dem Zielgerät sinngemäß `systemctl show UNIT --property=ActiveState --value` aus und bewertet den Status `active` als erfolgreich. Es werden keine Dienste gestartet, gestoppt oder verändert.
 
-**Sicherheitsgrenzen der aktuellen manuellen Einrichtung:** Der SSH-Benutzer ist nicht privilegiert, aber der aktuelle Monitoring-Client verwendet einen normalen SSH-Befehl und keinen erzwungenen, auf eine Unit-Whitelist begrenzten Remote-Wrapper. Die Prüfziel-Unit wird als Argument an `systemctl show` übergeben; sie darf keine Shell-Befehle enthalten. Verwende nur vertrauenswürdige Administratoren für die Konfiguration von Prüfungen. Die automatische, eingeschränkte SSH-Ersteinrichtung ist hiervon unabhängig und wird durch diese Anleitung nicht vorausgesetzt.
+### Kurz zusammengefasst
+
+| Aufgabe | Wie oft? |
+|---|---|
+| SSH-Verzeichnis und Ed25519-Schlüsselpaar auf dem Monitoring-Rechner anlegen | Einmalig |
+| Privaten Schlüssel auf dem Monitoring-Rechner behalten | Dauerhaft, einmalig |
+| Öffentlichen Schlüssel in `authorized_keys` eintragen | Auf jedem Client |
+| Host-Fingerprint vergleichen und in `known_hosts` speichern | Für jeden Client separat |
+| SSH-Verbindung testen und systemd-Prüfung anlegen | Für jeden Client |
+
+**Sicherheitsgrenzen der aktuellen manuellen Einrichtung:** Der SSH-Benutzer ist nicht privilegiert, aber der aktuelle Monitoring-Client verwendet einen normalen SSH-Befehl und keinen erzwungenen, auf eine Unit-Whitelist begrenzten Remote-Wrapper. Die Prüfziel-Unit wird als Argument an `systemctl show` übergeben; sie darf keine Shell-Befehle enthalten. Verwende nur vertrauenswürdige Administratoren für die Konfiguration von Prüfungen.
 
 ## Import und Export
 
