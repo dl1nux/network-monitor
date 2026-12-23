@@ -2,7 +2,7 @@
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Network Monitor</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
 <body><header><a class="brand" href="{{ url_for('index') }}">◈ Network Monitor</a>
-{% if current_user %}<nav><a href="{{ url_for('index') }}">Übersicht</a><a href="{{ url_for('events') }}">Ereignisse</a><a href="{{ url_for('settings') }}">Einstellungen</a><a href="{{ url_for('backup') }}">Backup / Import</a><a href="{{ url_for('update') }}">Aktualisierung</a></nav>
+{% if current_user %}<nav><a href="{{ url_for('index') }}">Übersicht</a><a href="{{ url_for('events') }}">Ereignisse</a><a href="{{ url_for('settings') }}">Einstellungen</a><a href="{{ url_for('ssh_setup') }}">SSH-Einrichtung</a><a href="{{ url_for('backup') }}">Backup / Import</a><a href="{{ url_for('update') }}">Aktualisierung</a></nav>
 <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="link">Abmelden · {{ current_user }}</button></form>{% endif %}</header>
 <main>{% for category,message in get_flashed_messages(with_categories=true) %}<div class="flash {{ category }}">{{ message }}</div>{% endfor %}{% block content %}{% endblock %}</main>
 <script>
