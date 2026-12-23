@@ -254,12 +254,14 @@ Auf dem Monitoring-Rechner den öffentlichen Schlüssel anzeigen (siehe Abschnit
 sudo cat /var/lib/network-monitor/.ssh/id_ed25519.pub
 ```
 
-Auf dem Zielgerät als Administrator die SSH-Dateien für den Benutzer `monitor` anlegen:
+Auf dem Zielgerät als Administrator zuerst das SSH-Verzeichnis `.ssh` für den Benutzer `monitor` erstellen. Dieses Verzeichnis ist anfangs normalerweise noch nicht vorhanden. Anschließend die Datei `authorized_keys` darin neu anlegen bzw. öffnen:
 
 ```bash
 sudo install -d -o monitor -g monitor -m 700 /home/monitor/.ssh
 sudo nano /home/monitor/.ssh/authorized_keys
 ```
+
+Der erste Befehl erstellt das Verzeichnis `/home/monitor/.ssh` mit dem richtigen Besitzer und den erforderlichen Rechten. `nano` legt danach die Datei `authorized_keys` an, falls sie noch nicht existiert.
 
 Füge in `authorized_keys` den vollständigen öffentlichen Schlüssel aus Abschnitt A.2 als **eine einzelne Zeile** ein. Danach auf dem Zielgerät die Rechte setzen:
 
