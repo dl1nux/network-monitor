@@ -45,3 +45,6 @@ button,.button,input,select,textarea,.status,.panel,.card,.flash,.alert{border-r
 .delete-link{color:#ff8585!important}
 .delete-link:hover{color:#ffb0b0!important;text-decoration:underline}
 .site-summary-actions,.device-actions{gap:14px}
+
+/* Ping-Latenzwerte in der Prüfungsübersicht */
+.ping-metrics{display:inline-block;margin-left:8px;padding:2px 6px;background:#203d59;border-left:2px solid #65b5ff;color:#e3f2ff;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
