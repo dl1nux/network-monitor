@@ -8,7 +8,7 @@ Ein schlankes, selbst gehostetes Monitoring für Netzwerke und Linux-Dienste. Ge
 
 - Zentrales Dashboard für alle Standorte, Geräte und Überwachungsprüfungen.
 - Hierarchische Struktur: **Standort → Gerät → eine oder mehrere Prüfungen**.
-- Unterstützte Prüfarten: ICMP-Ping, Status eines entfernten `systemd`-Dienstes per SSH und SNMPv3-Abfragen mit SHA-1/AES-128 (authPriv).
+- Vier Prüfarten: ICMP-Ping, entfernte `systemd`-Dienste per SSH, SNMPv3 (authPriv) und MikroTik-WLAN-RSSI über die RouterOS-API.
 - Einstellbares Prüfintervall und konfigurierbare Anzahl aufeinanderfolgender Fehlversuche.
 - Telegram-Meldungen bei bestätigten Störungen und automatische Entwarnung, sobald die Prüfung wieder erfolgreich ist.
 - Administrator-Anmeldung, Passwort-Hashing, CSRF-Schutz und sichere Sitzungs-Cookies.
@@ -197,14 +197,58 @@ Trage dort keine Kanal-ID und keinen Telegram-Benutzernamen ein. Nur freigegeben
 
 ## Standorte, Geräte und Prüfungen anlegen
 
-1. Melde dich an und lege einen Standort an, zum Beispiel Büro, Werkstatt oder Lager.
-2. Öffne den Standort und füge Geräte mit Name, Adresse/IP, Gerätetyp und optionalen Notizen hinzu.
-3. Lege für jedes Gerät eine oder mehrere Prüfungen an:
-   - **Ping:** Zieladresse, Prüfintervall in Sekunden und Anzahl aufeinanderfolgender Fehlversuche.
-   - **systemd:** SSH-Host, SSH-Benutzer, optionaler Port, Name der systemd-Unit und Prüfintervall. Richte vorher die SSH-Schlüsselanmeldung vom Monitoring-Rechner zum Zielsystem ein.
-4. Verwende für SSH einen eigenen Benutzer mit möglichst wenigen Rechten und einen dedizierten SSH-Schlüssel. Hinterlege den Host-Schlüssel des Zielsystems in der Datei `known_hosts` des Dienstbenutzers. Deaktiviere keinesfalls die Host-Schlüsselprüfung. Die entfernte Prüfung liest ausschließlich den systemd-Status aus; sie startet keine Dienste neu.
+Die Überwachungsstruktur lautet **Standort → Gerät → eine oder mehrere Prüfungen**. Lege zuerst einen Standort an, füge darunter Geräte mit Name, IP-Adresse oder Hostnamen hinzu und erstelle anschließend die gewünschten Prüfungen. Für jedes Gerät können mehrere Prüfarten parallel laufen.
 
-Die vollständige manuelle Einrichtung – einschließlich der einmaligen Schlüsselerzeugung und der Schritte, die für jeden Client wiederholt werden – ist im folgenden Abschnitt beschrieben: [SSH-Schlüssel manuell einrichten](#ssh-schlüssel-manuell-einrichten-debian--raspberry-pi-os).
+### Die vier Prüfungstypen
+
+#### 1. Ping (ICMP)
+
+Prüft, ob ein Gerät über das Netzwerk erreichbar ist. Als Ziel dient die IP-Adresse oder der Hostname. Prüfintervall und Anzahl aufeinanderfolgender Fehlversuche sind pro Prüfung einstellbar. Ping benötigt keine Zugangsdaten oder besondere Konfiguration auf dem Zielgerät; ICMP muss lediglich durch dessen Firewall zugelassen sein.
+
+#### 2. systemd (SSH)
+
+Überwacht den Zustand eines Linux-systemd-Dienstes auf einem entfernten Rechner. Eintragen musst du SSH-Host, SSH-Benutzer, optional den SSH-Port und den Namen der systemd-Unit, zum Beispiel `ssh.service`. Die Abfrage liest nur den Dienststatus aus und startet oder verändert keine Dienste.
+
+Für den Zugriff wird eine SSH-Schlüsselanmeldung vom Monitoring-Rechner zum Zielsystem eingerichtet. Verwende einen eigenen, nicht privilegierten Benutzer und einen dedizierten Schlüssel. Die Host-Schlüsselprüfung über `known_hosts` muss aktiviert bleiben. Die vollständige einmalige Einrichtung und die Schritte pro Client stehen unter [SSH-Schlüssel manuell einrichten](#ssh-schlüssel-manuell-einrichten-debian--raspberry-pi-os).
+
+#### 3. SNMPv3 (authPriv)
+
+Liest numerische OIDs von Routern, Switches und anderen SNMP-Agenten aus. Unterstützt wird SNMPv3 mit Authentifizierung und AES-128-Verschlüsselung (**authPriv**); Standardport ist UDP 161. Es werden ausschließlich GET-Abfragen ausgeführt, keine SNMP-SET-Befehle.
+
+Hinterlege Benutzername, Authentifizierungsverfahren sowie Authentifizierungs- und Verschlüsselungs-Passwort einmalig unter **Gerät bearbeiten → SNMPv3-Zugangsdaten**. Alle SNMP-Prüfungen dieses Geräts verwenden dieses gemeinsame Profil. Die Passwörter werden verschlüsselt gespeichert und nicht in JSON-Exporte aufgenommen. Importierte SNMP-Prüfungen müssen daher nach dem Hinterlegen der Zugangsdaten am Gerät aktiviert werden.
+
+Trage in der Prüfung die numerische OID und optional eine Einheit wie `V`, `°C` oder `%` ein. Für MikroTik-Router können Sensoren über **Sensoren erkennen** automatisch aus der MIKROTIK-MIB-Tabelle gelesen und als einzelne Prüfungen angelegt werden. Alternativ lassen sich OIDs manuell eintragen. Bei automatisch erkannten Spannungssensoren wird ein Grenzwert von 20 V vorbelegt; passe ihn bei Bedarf an.
+
+**MikroTik RouterOS 7 – SNMPv3 einrichten:** Auf dem Router im Terminal SNMP aktivieren und eine eigene Community mit Lesezugriff erstellen. Ersetze die Platzhalter durch die tatsächliche Quell-IP des Monitoring-Rechners und eigene starke Passwörter:
+
+```routeros
+/snmp set enabled=yes
+/snmp community add name=network-monitor addresses=MONITORING_PI_IP/32 security=private authentication-protocol=SHA1 authentication-password="AUTH_PASSWORT" encryption-protocol=AES encryption-password="PRIV_PASSWORT" read-access=yes write-access=no
+```
+
+Beschränke UDP 161 zusätzlich per Firewall auf den Monitoring-Rechner. Prüfe und entferne bzw. beschränke ungeschützte Standard-Communities wie `public`, sofern sie nicht anderweitig benötigt werden. Die SNMPv3-Community ist unabhängig von RouterOS-Benutzerkonten. Weitere OIDs und Sensorhinweise stehen in der [MikroTik-SNMP-Dokumentation](https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/snmp/).
+
+#### 4. MikroTik WLAN / RSSI (RouterOS-API)
+
+Überwacht den Empfangspegel einer aktuell registrierten WLAN-Gegenstelle eines MikroTik-Routers. Unterstützt werden klassisches Wireless (`/interface wireless registration-table`) und das neuere WiFi-Paket (`/interface wifi registration-table`). Als Prüfziel dient die MAC-Adresse der Gegenstelle; der Radio Name wird, sofern vom Router geliefert, zusätzlich angezeigt.
+
+**API-Zugang am Gerät einrichten:** Unter **Gerät bearbeiten → MikroTik API-Zugangsdaten** Benutzername, optionales Passwort, Port und bei Bedarf API-TLS hinterlegen. Standardbenutzername ist `monitoring`, Standardport TCP 8728. Ein Passwort ist nicht zwingend erforderlich: HamnetMonitoring verwendet ebenfalls den Benutzer `monitoring` mit leerem Passwort. Ein leeres Passwortfeld ist daher zulässig; beim Bearbeiten bleibt ein bereits gespeichertes Passwort erhalten, wenn das Feld leer bleibt.
+
+Beispiel für einen lesenden, passwortlosen Benutzer in RouterOS (Befehle auf dem MikroTik ausführen; `MONITORING-IP` ersetzen):
+
+```routeros
+/user group add name=monitoring policy=read,api
+/user add name=monitoring group=monitoring password="" address=MONITORING-IP
+/ip service set api disabled=no port=8728
+```
+
+Beschränke den API-Dienst zwingend per RouterOS-Firewall auf die IP des Monitoring-Pi. Ein passwortloser API-Benutzer darf niemals aus nicht vertrauenswürdigen Netzen erreichbar sein. Wenn möglich, verwende API-TLS (üblicherweise TCP 8729). Network Monitor ändert keine Router-Konfiguration; die API wird nur lesend verwendet.
+
+Mit **API-Verbindung testen** unter den Geräteeinstellungen lässt sich der Zugang prüfen. Beim Anlegen oder Bearbeiten einer RSSI-Prüfung können die aktuell registrierten WLAN-Gegenstellen über **WLAN-Gegenstellen laden** abgerufen und ausgewählt werden. Der aktuelle RSSI-Wert wird in dBm angezeigt. Optional lässt sich ein Grenzwert konfigurieren, zum Beispiel Alarm bei Unterschreitung von `-80 dBm`. Ist die MAC-Adresse nicht mehr registriert, gilt die Verbindung als unterbrochen und die Prüfung schlägt fehl. Für beide Empfangsrichtungen einer Funkstrecke müssen die jeweiligen Gegenstellen auf beiden MikroTik-Routern separat überwacht werden.
+
+### Prüfintervalle und Alarmierung
+
+Das Prüfintervall und die Anzahl aufeinanderfolgender Fehlversuche werden pro Prüfung festgelegt. Erst wenn die konfigurierte Anzahl an Prüfungen fehlschlägt, wird eine Störung ausgelöst. Sobald die Prüfung wieder erfolgreich ist, wird automatisch eine Entwarnung erzeugt; bei aktivierter Telegram-Integration werden Störungen und Entwarnungen an den konfigurierten Kanal gesendet.
 
 ## SSH-Schlüssel manuell einrichten (Debian / Raspberry Pi OS)
 
@@ -363,124 +407,6 @@ Die Anwendung führt auf dem Zielgerät sinngemäß `systemctl show UNIT --prope
 Der Import ist ergänzend: Es werden neue Datensätze mit neuen IDs angelegt. Bestehende Definitionen bleiben unverändert. Zugangsdaten, Passwörter, Telegram-Tokens, Ereignisverläufe und Benutzerkonten sind bewusst nicht Bestandteil des Exports.
 
 Bewahre Sicherungskopien an einem sicheren Ort auf. Der Export enthält Namen, Adressen und Monitoring-Konfigurationen deiner Infrastruktur und kann daher vertrauliche Informationen enthalten.
-
-## SNMPv3-Prüfungen (MikroTik und andere Router)
-
-Network Monitor unterstützt SNMPv3-Abfragen mit Authentifizierung und Verschlüsselung (**authPriv**). Es werden ausschließlich SNMP-GET-Abfragen ausgeführt; Network Monitor sendet keine SNMP-SET-Befehle und verändert keine Router-Konfiguration.
-
-### Prüfung in Network Monitor anlegen
-
-1. Lege den Router als Gerät an oder öffne die Geräteeinstellungen eines bestehenden Routers. Als Geräteadresse verwendest du die IP-Adresse, unter der der Router vom Monitoring-Rechner erreichbar ist.
-2. Hinterlege im Bereich **SNMPv3-Zugangsdaten** den SNMPv3-Benutzernamen, das Authentifizierungsverfahren sowie Authentifizierungs- und Verschlüsselungs-Passwort. Diese Zugangsdaten werden verschlüsselt einmal pro Gerät gespeichert. Bei späteren Änderungen in den Geräteeinstellungen bleiben die Passwortfelder leer, wenn die gespeicherten Passwörter unverändert bleiben sollen.
-3. Wähle **Prüfung anlegen** und als Prüftyp **SNMPv3 (verschlüsselt)**.
-4. Trage eine numerische OID ein. Der Standardport ist UDP 161. Die Prüfung verwendet automatisch die am Gerät hinterlegten Zugangsdaten; im Prüfungsformular müssen keine SNMP-Passwörter eingegeben werden.
-5. Alle SNMP-Prüfungen desselben Geräts verwenden dieses gemeinsame Profil. Änderungen der Zugangsdaten in den Geräteeinstellungen gelten für sämtliche SNMP-Prüfungen des Geräts.
-6. Als Protokolle verwendet Network Monitor das ausgewählte Authentifizierungsverfahren und AES-128 zur Verschlüsselung. Der SNMP-Agent des Routers muss diese Kombination unterstützen.
-7. Optional kannst du eine Einheit wie `V`, `°C` oder `%` angeben. Die bekannten MikroTik-Spannungs- und Temperatur-OIDs werden bei Einheit `V` bzw. `°C` automatisch durch 10 geteilt.
-
-SNMPv3-Zugangsdaten werden aus Sicherheitsgründen nicht in JSON-Exporte aufgenommen. Importierte SNMP-Prüfungen werden deshalb zunächst deaktiviert angelegt; hinterlege die Zugangsdaten in den Geräteeinstellungen und aktiviere sie anschließend. Die Passwörter werden mit einem lokalen Fernet-Schlüssel verschlüsselt in SQLite gespeichert. Der Schlüssel liegt im Datenbankverzeichnis als `.snmp-fernet.key` mit Dateirechten 0600. Sichere Datenbank **und** Schlüssel gemeinsam; ohne den Schlüssel können gespeicherte SNMPv3-Passwörter nach einer Wiederherstellung nicht entschlüsselt werden. Schütze das gesamte Datenbankverzeichnis vor unberechtigtem Zugriff.
-
-### MikroTik RouterOS 7 konfigurieren
-
-Die folgenden Befehle auf dem MikroTik-Router in WinBox → Terminal oder per RouterOS-SSH ausführen. Ersetze die Platzhalter durch die tatsächliche IP-Adresse des Monitoring-Rechners und zwei eigene, voneinander unabhängige Passwörter mit mindestens 8 Zeichen.
-
-SNMP aktivieren:
-
-```routeros
-/snmp set enabled=yes
-```
-
-Eine eigene SNMPv3-Community mit Authentifizierung und Verschlüsselung sowie ausschließlich Lesezugriff anlegen:
-
-```routeros
-/snmp community add name=network-monitor \
-    addresses=MONITORING_PI_IP/32 \
-    security=private \
-    authentication-protocol=SHA1 \
-    authentication-password="AUTH_PASSWORT" \
-    encryption-protocol=AES \
-    encryption-password="PRIV_PASSWORT" \
-    read-access=yes \
-    write-access=no
-```
-
-- `MONITORING_PI_IP` durch die Quell-IP ersetzen, von der die SNMP-Pakete tatsächlich beim Router ankommen. Bei Routing/NAT kann das eine andere Adresse als die LAN-IP des Monitoring-Pi sein.
-- `AUTH_PASSWORT` und `PRIV_PASSWORT` durch starke, eigene Passwörter ersetzen. Beide müssen mindestens 8 Zeichen lang sein.
-- `security=private` erzwingt SNMPv3 mit Authentifizierung und Verschlüsselung (`authPriv`). `write-access=no` verhindert SNMP-Schreibzugriffe.
-- Die RouterOS-Benutzergruppe `read` oder die API-Berechtigung eines normalen RouterOS-Benutzers wird für SNMPv3 nicht verwendet. Die SNMPv3-Community ist eine separate Konfiguration.
-
-**Wichtig bei öffentlich erreichbarem HAMNET:** Prüfe die vorhandenen Communities:
-
-```routeros
-/snmp community print detail
-```
-
-Entferne oder beschränke insbesondere eine ungeschützte Standard-Community `public`, sofern sie nicht ausdrücklich für einen anderen Zweck gebraucht wird. Eine Community mit `security=none` ermöglicht SNMPv1/v2c ohne Verschlüsselung. Entferne sie nur, wenn keine anderen Monitoring-Systeme darauf angewiesen sind:
-
-```routeros
-/snmp community remove [find name="public"]
-```
-
-Die SNMP-Firewall sollte zusätzlich UDP-Port 161 nur vom Monitoring-Rechner erlauben und andere SNMPv3-Abfragen verwerfen. Bei aktivem IPv6 müssen entsprechende IPv6-Firewallregeln ebenfalls berücksichtigt werden. SNMP-Traps auf UDP 162 sind für die regulären Abfragen von Network Monitor nicht erforderlich.
-
-### MikroTik-Messwerte und OIDs
-
-Die folgenden MikroTik-OIDs sind häufig verfügbar. Die tatsächliche Unterstützung hängt vom Routermodell und der RouterOS-Version ab. Ermittle die OIDs auf dem Zielgerät mit `/system health print oid` und `/system resource print oid`; verlasse dich nicht ungeprüft auf eine OID aus einer anderen Hardwaregeneration.
-
-| Messwert | Häufig verwendete OID | Einheit / Hinweis |
-|---|---|---|
-| Board-Spannung | `1.3.6.1.4.1.14988.1.1.3.8.0` | 0,1 V; in Network Monitor Einheit `V` eintragen |
-| Board-Temperatur | `1.3.6.1.4.1.14988.1.1.3.10.0` | 0,1 °C; Einheit `°C` eintragen |
-| CPU-Last | `1.3.6.1.4.1.14988.1.1.3.11.0` | Häufig Prozent; modell-/versionsabhängig prüfen |
-| System-Uptime | `1.3.6.1.2.1.1.3.0` | SNMP-Timeticks |
-
-**RB5009 – einzelne Versorgungseingänge überwachen:** Bei RouterOS werden die Health-Sensoren als Tabelle ausgegeben. Mit `/system/health/print oid` erhältst du je Sensor die OIDs für Name, Wert und Typ. Für den RB5009 mit den Health-Indizes 7201 und 7202 lauten die Messwert-OIDs:
-
-- DC-Hohlbuchse (`jack-voltage`): `1.3.6.1.4.1.14988.1.1.3.100.1.3.7201`
-- 2-Pin-Eingang (`2pin-voltage`): `1.3.6.1.4.1.14988.1.1.3.100.1.3.7202`
-
-Lege für jeden verwendeten Eingang eine eigene SNMPv3-Prüfung an und wähle den Sensor im Feld **MikroTik RB5009 – Versorgungseingang** aus. Network Monitor trägt die passende OID und die Einheit Volt automatisch ein. Der PoE-Eingang (`poe-in-voltage`, Health-Index 7203, Messwert-OID `1.3.6.1.4.1.14988.1.1.3.100.1.3.7203`) steht ebenfalls als auswählbarer Sensor zur Verfügung. Nicht verwendete Eingänge müssen einfach nicht als Prüfung angelegt werden; so entstehen keine Fehlalarme. Der Mindestwert ist je Prüfung einstellbar und für die RB5009-Auswahl standardmäßig auf **20 V** gesetzt. Bei einer Messung unterhalb dieses Werts wird die Prüfung als fehlgeschlagen gewertet und nach der konfigurierten Anzahl von Fehlversuchen eine Störungsmeldung einschließlich Telegram-Alarm ausgelöst.
-
-Die Sensorindizes können je nach Gerät und RouterOS-Version abweichen. Kontrolliere sie deshalb immer mit `/system/health/print` und `/system/health/print oid`, bevor du eine manuelle OID übernimmst.
-
-### MikroTik-Sensoren automatisch erkennen
-
-Bei MikroTik-Geräten mit gespeicherten SNMPv3-Zugangsdaten kann Network Monitor die verfügbaren Hardware-Sensoren automatisch ermitteln:
-
-1. Öffne in der Geräteübersicht das betreffende MikroTik-Gerät.
-2. Klicke auf **Sensoren erkennen**.
-3. Network Monitor liest die Tabelle `mtxrGaugeTable` unter `1.3.6.1.4.1.14988.1.1.3.100` per SNMPv3 aus.
-4. Angezeigt werden Sensorname, aktueller Messwert, Einheit, Index und die daraus gebildete Messwert-OID.
-5. Wähle die gewünschten Sensoren aus und lege sie gemeinsam als einzelne SNMP-Prüfungen an.
-
-Die Erkennung benötigt ausschließlich die am Gerät hinterlegten SNMPv3-Zugangsdaten mit Lesezugriff. Sie verändert keine Router-Konfiguration. Die Zugangsdaten werden weder im Browser angezeigt noch exportiert. Es werden nur vollständige Sensorzeilen übernommen, für die Name, Messwert und Einheit verfügbar sind.
-
-Die Einheiten werden gemäß MikroTik-MIB interpretiert: Celsius, U/min und Status werden direkt übernommen; Dezivolt (`dV`), Deziampere (`dA`) und Dez watt (`dW`) werden für die Anzeige und Auswertung durch zehn geteilt. Für automatisch angelegte Spannungssensoren wird ein Mindestwert von 20 V vorbelegt; passe ihn anschließend in der jeweiligen Prüfung an die Stromversorgung deines Geräts an. Andere Sensoren erhalten keinen automatisch erfundenen Grenzwert.
-
-Die Erkennung nutzt die standardisierte MIKROTIK-MIB-Tabelle. Sie ist daher nicht auf den RB5009 beschränkt; welche Sensoren erscheinen, hängt vom Gerätemodell und der RouterOS-Version ab. Wenn ein Gerät die Tabelle nicht bereitstellt oder SNMP den Zugriff verweigert, kann die Erkennung keine Sensoren anzeigen. Die manuelle OID-Eingabe bleibt für Sonderfälle weiterhin verfügbar.
-
-### Andere Router und SNMP-Agenten
-
-Bei Routern anderer Hersteller ist das Grundprinzip gleich, die Konfigurationsmenüs und Befehle unterscheiden sich jedoch:
-
-1. SNMP-Agent aktivieren.
-2. Einen SNMPv3-Benutzer bzw. eine SNMPv3-Zugangskonfiguration mit Sicherheitsstufe **authPriv** anlegen.
-3. Das vom Gerät unterstützte Authentifizierungsverfahren (bevorzugt SHA-256 oder stärker; bei RouterOS 7.24.8 ggf. SHA-1) und AES-128 als Verschlüsselung wählen. Network Monitor unterstützt MD5, SHA-1, SHA-224, SHA-256, SHA-384 und SHA-512 als auswählbare Authentifizierungsverfahren sowie AES-128 als Verschlüsselung. SHA-1 ist voreingestellt, damit ältere RouterOS-Versionen wie 7.24.8 direkt funktionieren. Wähle in der Prüfung das stärkste Verfahren, das dein Router unterstützt. In RouterOS 7.24.8 sind in der WinBox-Oberfläche für die Authentifizierung MD5 und SHA1 verfügbar; wähle daher SHA1 und AES.
-4. Ausschließlich Lesezugriff erlauben und den Zugriff auf die Quell-IP des Monitoring-Rechners beschränken.
-5. UDP 161 in der Geräte-Firewall nur für diesen Monitoring-Rechner freigeben.
-6. Die herstellerspezifische OID für den gewünschten Messwert ermitteln und in Network Monitor eintragen.
-
-Die MikroTik-CLI-Befehle sind nicht auf andere Hersteller übertragbar. Bei manchen Geräten heißen SNMPv3-Benutzer, Views und Gruppen anders. Verwende die jeweilige Herstellerdokumentation. Wenn ein Router keines der angebotenen Authentifizierungsverfahren oder AES-128 nicht unterstützt, kann Network Monitor ihn mit dieser Kombination nicht abfragen.
-
-### SNMPv3 testen und Fehler beheben
-
-- Prüfe, ob UDP 161 vom Monitoring-Rechner zum Router erreichbar ist.
-- Prüfe Benutzername, Authentifizierungs- und Verschlüsselungs-Passwort sowie die aktivierten Algorithmen.
-- Prüfe, ob die Router-Community die tatsächliche Quell-IP des Monitoring-Rechners zulässt.
-- Prüfe die OID direkt am Router bzw. mit einem separaten SNMPv3-Testwerkzeug.
-- Ein Timeout bedeutet häufig, dass die Firewall, die Quell-IP-Freigabe oder die SNMPv3-Zugangsdaten nicht passen.
-
-Offizielle MikroTik-Dokumentation: [SNMP in RouterOS](https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/snmp/).
 
 ## Sicherheitshinweise
 
@@ -808,35 +734,3 @@ Dies ist eine erste Implementierung. Folgende Funktionen sind Erweiterungen für
 Beiträge, Verbesserungsvorschläge und Fehlermeldungen sind willkommen.
 
 
-## MikroTik-WLAN-RSSI überwachen
-
-Für RSSI-Prüfungen wird die RouterOS-API verwendet. Das Gerät benötigt einen API-Benutzer mit ausschließlich lesenden Rechten und dem API-Recht. Beispiel für RouterOS (Zugriff auf die IP des Monitoring-Pi beschränken):
-
-```routeros
-/user group add name=monitoring policy=read,api
-/user add name=monitoring group=monitoring address=MONITORING-IP
-/ip service set api disabled=no port=8728
-```
-
-Im Network Monitor werden Benutzername und Passwort unter **Gerät bearbeiten → MikroTik API-Zugangsdaten** hinterlegt. Standard ist TCP 8728. Wenn RouterOS-API-TLS eingerichtet ist, kann TLS und üblicherweise Port 8729 aktiviert werden. Firewall-Regeln sollten den Zugriff auf die IP des Monitoring-Pi begrenzen. API-Zugangsdaten werden verschlüsselt gespeichert.
-
-Danach eine Prüfung vom Typ **MikroTik WLAN / RSSI** anlegen. Als Ziel wird die MAC-Adresse der WLAN-Gegenstelle eingetragen, wie sie in der Registrierungstabelle des MikroTik erscheint. Die Prüfung unterstützt klassisches Wireless (`/interface wireless registration-table`) und das neuere WiFi-Paket (`/interface wifi registration-table`). Wenn die MAC-Adresse nicht mehr registriert ist, schlägt die Prüfung fehl und löst nach der eingestellten Anzahl Fehlversuche einen Alarm aus. Optional kann ein RSSI-Grenzwert in dBm festgelegt werden, z. B. Unterschreitung von `-80` dBm.
-
-Die API-Abfrage ist lesend; Network Monitor ändert keine Router-Konfiguration. Der RSSI-Wert wird aus dem vom Router gemeldeten Signal-Feld übernommen. Für eine Funkstrecke müssen die Gegenstellen separat auf beiden MikroTik-Routern überwacht werden, wenn beide Empfangsrichtungen benötigt werden.
-
-
-### MikroTik-API: passwortloser Benutzer und Gegenstellenerkennung
-
-Der API-Benutzer ist standardmäßig **monitoring**. Ein Passwort ist nicht zwingend erforderlich: HamnetMonitoring verwendet in seiner Release-Konfiguration ausdrücklich `User: monitoring` und ein leeres `Password`. Deshalb kann Network Monitor ein leeres API-Passwort speichern und verwenden. Ein vorhandenes Passwort bleibt erhalten, wenn das Passwortfeld beim Bearbeiten leer bleibt.
-
-Im RouterOS-Gerät muss der Benutzer existieren und die API-Berechtigung besitzen. Für einen passwortlosen Benutzer kann beispielsweise (RouterOS-Terminal) verwendet werden:
-
-```routeros
-/user group add name=monitoring policy=read,api
-/user add name=monitoring group=monitoring password=""
-/ip service set api disabled=no port=8728
-```
-
-Die genaue RouterOS-Syntax kann je nach Version abweichen. Beschränke den API-Dienst unbedingt per Firewall auf die IP des Monitoring-Pi; ein passwortloser API-Benutzer darf niemals aus nicht vertrauenswürdigen Netzen erreichbar sein. Wenn möglich, verwende API-TLS.
-
-Unter **Gerät bearbeiten → MikroTik API-Zugangsdaten** gibt es den Button **API-Verbindung testen**. In der RSSI-Prüfung können die aktuell registrierten WLAN-Gegenstellen über **WLAN-Gegenstellen laden** abgefragt und per MAC-Adresse ausgewählt werden.
