@@ -371,7 +371,7 @@ def fetch_mikrotik_wireless_peers(host, username, password, port=8728, use_tls=F
             try:
                 for row in api.path(path):
                     mac = str(row.get('mac-address', '')).strip().lower()
-                    if mac: found[(mac, str(row.get('interface', '')))] = {'mac': mac, 'interface': str(row.get('interface', '')), 'ssid': str(row.get('ssid', '')), 'signal': str(row.get('signal-strength') or row.get('signal') or '')}
+                    if mac: found[(mac, str(row.get('interface', '')))] = {'mac': mac, 'radio_name': str(row.get('radio-name') or row.get('radio_name') or row.get('remote-address') or '').strip(), 'interface': str(row.get('interface', '')), 'ssid': str(row.get('ssid', '')), 'signal': str(row.get('signal-strength') or row.get('signal') or '')}
             except Exception: pass
         return sorted(found.values(), key=lambda p: (p['interface'], p['mac']))
     finally: api.close()
@@ -397,7 +397,9 @@ def run_mikrotik_rssi_check(check):
         op, limit = check['snmp_threshold_operator'], check['snmp_threshold_value']
         if limit is not None and op in ('<', '>') and ((op == '<' and rssi < float(limit)) or (op == '>' and rssi > float(limit))):
             return False, f'MikroTik WLAN: RSSI {rssi:g} dBm unterschreitet/überschreitet Grenzwert {float(limit):g} dBm.', None, None, None
-        return True, f"MikroTik WLAN: {rssi:g} dBm · {peer.get('interface', '')} · {mac}", None, None, None
+        radio_name = str(peer.get('radio-name') or peer.get('radio_name') or '').strip()
+        peer_label = f"{radio_name} · " if radio_name else ""
+        return True, f"MikroTik WLAN: {rssi:g} dBm · {peer_label}{peer.get('interface', '')} · {mac}", None, None, None
     except Exception as exc: return False, f'MikroTik API: {str(exc)[:200]}', None, None, None
 
 def run_check(check):
