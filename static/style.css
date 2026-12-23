@@ -48,3 +48,17 @@ button,.button,input,select,textarea,.status,.panel,.card,.flash,.alert{border-r
 
 /* Ping-Latenzwerte in der Prüfungsübersicht */
 .ping-metrics{display:inline-block;margin-left:8px;padding:2px 6px;background:#203d59;border-left:2px solid #65b5ff;color:#e3f2ff;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* Kompaktes Aktivitätsprotokoll auf dem Dashboard */
+.activity-panel{margin:18px 0 22px;padding:12px 14px;background:#101b2c;border:1px solid #477fbd;border-left:4px solid #4b9cff}
+.activity-heading{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:8px}
+.activity-heading h2{margin:0;font-size:16px}
+.activity-log{max-height:300px;overflow:auto}
+.activity-row{display:grid;grid-template-columns:78px 68px minmax(150px,1.1fr) 82px minmax(180px,1.5fr);gap:10px;align-items:center;padding:7px 4px;border-top:1px solid #293d54;font-size:12px}
+.activity-time{font-variant-numeric:tabular-nums;color:#c4d5e7;white-space:nowrap}
+.activity-kind{font-size:10px;font-weight:750;letter-spacing:.04em;color:#9bcfff}
+.activity-description{min-width:0}.activity-description strong,.activity-description small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.activity-description small{color:#aebfd1;font-size:11px;margin-top:2px}
+.activity-state{font-size:10px;font-weight:800;letter-spacing:.03em}.activity-state.online{color:#62dda5}.activity-state.warning{color:#ffcf70}.activity-state.offline{color:#ff8585}.activity-state.unknown{color:#bdc8d5}
+.activity-message{color:#b9c9d9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:850px){.activity-row{grid-template-columns:72px 60px minmax(120px,1fr) 75px}.activity-message{grid-column:3/-1}.activity-panel{padding:10px}}
+@media(max-width:560px){.activity-heading{align-items:flex-start;flex-direction:column;gap:3px}.activity-row{grid-template-columns:65px 55px minmax(100px,1fr) 68px;gap:6px}.activity-message{grid-column:1/-1;padding-left:4px}}
