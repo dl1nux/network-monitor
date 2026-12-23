@@ -207,7 +207,7 @@ async def snmp_get_async(host, oid, username, auth_password, priv_password):
 def run_snmp_check(check):
     try:
         oid = check["target"].strip().lstrip(".")
-        if not re.fullmatch(r"[0-9]+(?:\\.[0-9]+)+", oid):
+        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", oid):
             raise ValueError("Ungültige numerische SNMP-OID.")
         value = asyncio.run(snmp_get_async(
             check["device_address"], oid, check["snmp_username"],
@@ -826,7 +826,7 @@ def check_new():
         snmp_auth = request.form.get("snmp_auth_password", "")
         snmp_priv = request.form.get("snmp_priv_password", "")
         valid_snmp = (kind != "snmp" or (snmp_user and len(snmp_auth) >= 8 and len(snmp_priv) >= 8
-                      and re.fullmatch(r"[0-9]+(?:\\.[0-9]+)+", target.lstrip("."))))
+                      and re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", target.lstrip("."))))
         if kind not in ("ping", "systemd", "snmp") or not name or not valid_snmp or (kind in ("systemd", "snmp") and not target):
             flash("Bitte Prüftyp, Name, OID und SNMPv3-Zugangsdaten gültig ausfüllen. Passwörter müssen mindestens 8 Zeichen haben.", "error")
         else:
@@ -871,7 +871,7 @@ def check_edit(check_id):
         snmp_user = request.form.get("snmp_username", "").strip()
         snmp_auth = request.form.get("snmp_auth_password", "")
         snmp_priv = request.form.get("snmp_priv_password", "")
-        valid_snmp = (kind != "snmp" or (snmp_user and re.fullmatch(r"[0-9]+(?:\\.[0-9]+)+", target.lstrip("."))
+        valid_snmp = (kind != "snmp" or (snmp_user and re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", target.lstrip("."))
                       and (len(snmp_auth) >= 8 or check["snmp_auth_encrypted"])
                       and (len(snmp_priv) >= 8 or check["snmp_priv_encrypted"])))
         if kind not in ("ping", "systemd", "snmp") or not name or not valid_device or (kind in ("systemd", "snmp") and not target) or not (1 <= ssh_port <= 65535) or not interval or not threshold or not valid_snmp:
