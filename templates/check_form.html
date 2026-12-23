@@ -3,7 +3,7 @@
 <section class="panel narrow">
   <h1>{{ 'Monitoring-Prüfung bearbeiten' if editing else 'Monitoring-Prüfung anlegen' }}</h1>
   {% if not devices %}
-    <p>Bitte zuerst ein Gerät anlegen.</p>
+    <p>Bitte zuerst ein Gerät anlegen.</p><a class="button" href="{{ url_for('device_new') }}">+ Gerät anlegen</a>
   {% else %}
     <form method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
