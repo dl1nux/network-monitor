@@ -2,6 +2,24 @@
 {% block content %}
 <div class="heading dashboard-heading"><div><h1>Monitoring-Übersicht</h1><p>Standorte, Geräte und Prüfungen kompakt verwalten.</p></div><div class="actions"><a class="button" href="{{ url_for('site_new') }}">+ Standort</a></div></div>
 <div class="stats compact-stats"><div><b>{{ counts.online }}</b><span>Online</span></div><div><b>{{ counts.warning }}</b><span>Warnung</span></div><div><b>{{ counts.offline }}</b><span>Offline</span></div><div><b>{{ counts.unknown }}</b><span>Unbekannt</span></div></div>
+<section class="activity-panel">
+  <div class="activity-heading"><h2>Letzte Aktivitäten</h2><span class="muted">Die letzten 25 Prüfvorgänge</span></div>
+  {% if activities %}
+  <div class="activity-log">
+    {% for item in activities %}
+    <div class="activity-row">
+      <time class="activity-time local-time" datetime="{{ item.created_at }}">{{ item.created_at }}</time>
+      <span class="activity-kind">{{ 'PING' if item.check_type == 'ping' else 'SYSTEMD' }}</span>
+      <span class="activity-description"><strong>{{ item.check_name }}</strong><small>{{ item.device_name }} · {{ item.site_name }}</small></span>
+      <span class="activity-state {{ item.state }}">{{ {'online':'ONLINE','warning':'WARNUNG','offline':'OFFLINE','unknown':'UNBEKANNT'}.get(item.state,item.state|upper) }}</span>
+      <span class="activity-message">{{ item.message }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="empty-inline">Noch keine Aktivitäten protokolliert. Sobald Prüfungen laufen, erscheinen sie hier.</p>
+  {% endif %}
+</section>
 <section class="dashboard-tools"><input id="dashboard-search" type="search" placeholder="Standort, Gerät, Adresse oder Prüfung suchen …" aria-label="Suchen"><select id="filter-status" aria-label="Status"><option value="">Alle Status</option><option value="online">Online</option><option value="warning">Warnung</option><option value="offline">Offline</option><option value="unknown">Unbekannt</option></select><select id="filter-type" aria-label="Prüfungsart"><option value="">Alle Prüfungsarten</option><option value="ping">Ping</option><option value="systemd">systemd</option></select><button type="button" class="button secondary small-button" id="clear-filters">Zurücksetzen</button><span id="filter-count" class="muted" aria-live="polite"></span></section>
 <div id="dashboard-sites">
 {% for site_name, site_rows in rows|groupby('site_name') %}{% set site = site_rows[0] %}
