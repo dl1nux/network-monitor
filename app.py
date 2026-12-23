@@ -837,8 +837,8 @@ def check_new():
         name = request.form.get("name", "").strip()
         target = request.form.get("target", "").strip()
         sensor = request.form.get("snmp_sensor", "").strip()
-        if kind == "snmp" and sensor in ("jack-voltage", "2pin-voltage"):
-            sensor_index = {"jack-voltage": "7201", "2pin-voltage": "7202"}[sensor]
+        if kind == "snmp" and sensor in ("jack-voltage", "2pin-voltage", "poe-in-voltage"):
+            sensor_index = {"jack-voltage": "7201", "2pin-voltage": "7202", "poe-in-voltage": "7203"}[sensor]
             target = f"1.3.6.1.4.1.14988.1.1.3.100.1.3.{sensor_index}"
             snmp_unit = "V"
             snmp_min_value = request.form.get("snmp_min_value", "").strip() or "20"
