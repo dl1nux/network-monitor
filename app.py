@@ -1424,7 +1424,8 @@ def backup_export():
                     "target": x["target"], "ssh_host": x["ssh_host"], "ssh_user": x["ssh_user"],
                     "ssh_port": x["ssh_port"], "interval_seconds": x["interval_seconds"],
                     "failure_threshold": x["failure_threshold"], "enabled": x["enabled"],
-                     "snmp_username": x["snmp_username"], "snmp_unit": x["snmp_unit"], "snmp_auth_protocol": x["snmp_auth_protocol"]} for x in checks]
+                     "snmp_username": x["snmp_username"], "snmp_unit": x["snmp_unit"], "snmp_auth_protocol": x["snmp_auth_protocol"],
+                    "snmp_threshold_operator": x["snmp_threshold_operator"], "snmp_threshold_value": x["snmp_threshold_value"]} for x in checks]
     }
     response = jsonify(payload)
     response.headers["Content-Disposition"] = "attachment; filename=network-monitor-export.json"
@@ -1465,14 +1466,16 @@ def backup():
                 if check.get("check_type") not in ("ping", "systemd", "snmp"):
                     raise ValueError("Ungültiger Prüftyp im Import.")
                 conn.execute("""INSERT INTO checks(device_id,name,check_type,target,ssh_host,ssh_user,ssh_port,interval_seconds,failure_threshold,enabled,
-                                snmp_username,snmp_unit,snmp_auth_protocol)
-                  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                snmp_username,snmp_unit,snmp_auth_protocol,snmp_threshold_operator,snmp_threshold_value)
+                  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                   (device_map[parent], check["name"], check["check_type"], check["target"], check.get("ssh_host",""),
                    check.get("ssh_user",""), check.get("ssh_port",22), check.get("interval_seconds",300),
                    check.get("failure_threshold",3), 0 if check["check_type"] == "snmp" else check.get("enabled",1),
                    check.get("snmp_username","") if check["check_type"] == "snmp" else "",
                    check.get("snmp_unit","") if check["check_type"] == "snmp" else "",
-                   check.get("snmp_auth_protocol","SHA1") if check["check_type"] == "snmp" else "SHA1"))
+                   check.get("snmp_auth_protocol","SHA1") if check["check_type"] == "snmp" else "SHA1",
+                   check.get("snmp_threshold_operator","") if check["check_type"] == "snmp" else "",
+                   check.get("snmp_threshold_value") if check["check_type"] == "snmp" else None))
         conn.commit()
         flash("Ausgewählte Definitionen wurden importiert.", "success")
     except Exception as exc:
