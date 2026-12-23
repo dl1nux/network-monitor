@@ -1234,13 +1234,18 @@ def settings():
             flash("Ungültige Akzentfarbe. Bitte einen gültigen HEX-Farbwert wählen.", "error")
             return redirect(url_for("settings"))
         set_setting("accent_color", accent_color)
+        ui_color = request.form.get("ui_color", "#3984d6").strip().lower()
+        if not re.fullmatch(r"#[0-9a-f]{6}", ui_color):
+            flash("Ungültige UI-Farbe. Bitte einen gültigen HEX-Farbwert wählen.", "error")
+            return redirect(url_for("settings"))
+        set_setting("ui_color", ui_color)
         flash("Einstellungen gespeichert.", "success")
         if request.form.get("test_message"):
             telegram_send("✅ Network Monitor: Testnachricht erfolgreich.")
             flash("Testnachricht wurde angefordert.", "success")
         return redirect(url_for("settings"))
     return render_template("settings.html", token=setting("telegram_token"), chat=setting("telegram_chat_id"),
-                           allowed=setting("telegram_allowed_users"), accent_color=setting("accent_color", "#3984d6"))
+                           allowed=setting("telegram_allowed_users"), accent_color=setting("accent_color", "#3984d6"), ui_color=setting("ui_color", "#3984d6"))
 
 
 def update_metadata(key, value):
@@ -1507,6 +1512,7 @@ def inject_globals():
     return {
         "current_user": session.get("username"),
         "accent_color": setting("accent_color", "#3984d6"),
+        "ui_color": setting("ui_color", "#3984d6"),
     }
 
 
