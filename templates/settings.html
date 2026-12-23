@@ -1,7 +1,6 @@
 {% extends "base.html" %}{% block content %}
 <section class="panel narrow">
   <h1>Einstellungen</h1>
-  <p>Wähle die Akzentfarbe für Standort- und Geräteboxen. Die Statusfarben für Online, Warnung und Offline bleiben unverändert.</p>
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <h2>Telegram</h2>
@@ -12,7 +11,8 @@
     <button name="save" value="1">Speichern</button>
     <button class="secondary" name="test_message" value="1">Testnachricht senden</button>
     <hr>
-    <h2>Darstellung</h2>
+    <h2>Farbeinstellungen</h2>
+    <p>Hier kannst du Akzentfarben, Seitenhintergrund und Boxenhintergründe unabhängig voneinander einstellen. Die Statusfarben für Online, Warnung und Offline bleiben unverändert.</p>
     <label>Akzentfarbe
       <div class="accent-picker-row">
         <input type="color" id="accent-color" name="accent_color" value="{{ accent_color }}" aria-label="Eigene Akzentfarbe">
