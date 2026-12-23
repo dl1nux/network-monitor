@@ -455,7 +455,7 @@ Bei MikroTik-Geräten mit gespeicherten SNMPv3-Zugangsdaten kann Network Monitor
 
 Die Erkennung benötigt ausschließlich die am Gerät hinterlegten SNMPv3-Zugangsdaten mit Lesezugriff. Sie verändert keine Router-Konfiguration. Die Zugangsdaten werden weder im Browser angezeigt noch exportiert. Es werden nur vollständige Sensorzeilen übernommen, für die Name, Messwert und Einheit verfügbar sind.
 
-Die Einheiten werden gemäß MikroTik-MIB interpretiert: Celsius, U/min und Status werden direkt übernommen; Dezivolt (`dV`), Dez iampere (`dA`) und Dez i watt (`dW`) werden für die Anzeige und Auswertung durch zehn geteilt. Für automatisch angelegte Spannungssensoren wird ein Mindestwert von 20 V vorbelegt; passe ihn anschließend in der jeweiligen Prüfung an die Stromversorgung deines Geräts an. Andere Sensoren erhalten keinen automatisch erfundenen Grenzwert.
+Die Einheiten werden gemäß MikroTik-MIB interpretiert: Celsius, U/min und Status werden direkt übernommen; Dezivolt (`dV`), Deziampere (`dA`) und Dez watt (`dW`) werden für die Anzeige und Auswertung durch zehn geteilt. Für automatisch angelegte Spannungssensoren wird ein Mindestwert von 20 V vorbelegt; passe ihn anschließend in der jeweiligen Prüfung an die Stromversorgung deines Geräts an. Andere Sensoren erhalten keinen automatisch erfundenen Grenzwert.
 
 Die Erkennung nutzt die standardisierte MIKROTIK-MIB-Tabelle. Sie ist daher nicht auf den RB5009 beschränkt; welche Sensoren erscheinen, hängt vom Gerätemodell und der RouterOS-Version ab. Wenn ein Gerät die Tabelle nicht bereitstellt oder SNMP den Zugriff verweigert, kann die Erkennung keine Sensoren anzeigen. Die manuelle OID-Eingabe bleibt für Sonderfälle weiterhin verfügbar.
 
