@@ -21,7 +21,17 @@
           <option value="1.3.6.1.4.1.14988.1.1.3.11.0">MikroTik CPU-Last (%)</option>
           <option value="1.3.6.1.2.1.1.3.0">System-Uptime (Timeticks)</option>
         </datalist>
-        <label>Einheit (optional)<input name="snmp_unit" value="{{ check.snmp_unit if check else '' }}" placeholder="V, °C, %, W …"></label>
+        <label>MikroTik RB5009 – Versorgungseingang (optional)
+          <select name="snmp_sensor" id="snmp_sensor">
+            <option value="">Manuelle OID / anderer SNMP-Wert</option>
+            <option value="jack-voltage">DC-Hohlbuchse (jack-voltage)</option>
+            <option value="2pin-voltage">2-Pin-Eingang (2pin-voltage)</option>
+          </select>
+        </label>
+        <p class="muted">Die beiden Versorgungseingänge werden über ihre RouterOS-Health-OIDs ausgelesen. PoE-Eingang wird bewusst nicht angeboten.</p>
+        <label>Einheit (optional)<input name="snmp_unit" id="snmp_unit" value="{{ check.snmp_unit if check else '' }}" placeholder="V, °C, %, W …"></label>
+        <label>Mindestwert (optional)<input type="number" name="snmp_min_value" id="snmp_min_value" value="{{ check.snmp_min_value if check and check.snmp_min_value is not none else '20' if not editing else '' }}" step="0.1" placeholder="z. B. 20"></label>
+        <p class="muted">Bei Spannungsprüfungen wird bei Unterschreitung des Mindestwerts eine Störung ausgelöst. Für RB5009-Versorgungseingänge ist 20 V voreingestellt.</p>
         <label>SNMPv3-Benutzername<input name="snmp_username" value="{{ check.snmp_username if check else '' }}" autocomplete="off"></label>
         <label>Authentifizierungsverfahren<select name="snmp_auth_protocol">
           {% for protocol, label in [('MD5','MD5 (alt)'),('SHA1','SHA-1'),('SHA224','SHA-224'),('SHA256','SHA-256'),('SHA384','SHA-384'),('SHA512','SHA-512')] %}
@@ -48,6 +58,21 @@
         const systemdHint = document.getElementById("systemd_hint");
         const snmpGroup = document.getElementById("snmp_group");
         const snmpOid = target;
+        const sensor = document.getElementById("snmp_sensor");
+        const unit = document.getElementById("snmp_unit");
+        const minimum = document.getElementById("snmp_min_value");
+        function updateSensor() {
+          const sensors = {
+            "jack-voltage": "1.3.6.1.4.1.14988.1.1.3.100.1.3.7201",
+            "2pin-voltage": "1.3.6.1.4.1.14988.1.1.3.100.1.3.7202"
+          };
+          if (sensor.value && sensors[sensor.value]) {
+            target.value = sensors[sensor.value];
+            unit.value = "V";
+            if (!minimum.value) minimum.value = "20";
+          }
+        }
+        sensor.addEventListener("change", updateSensor);
         function updateTargetVisibility() {
           const isPing = type.value === "ping";
           const isSystemd = type.value === "systemd";
