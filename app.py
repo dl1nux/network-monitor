@@ -917,6 +917,22 @@ def site_delete(site_id):
     return redirect(url_for("index"))
 
 
+def save_mikrotik_api_profile(device_id, form):
+    username = form.get('api_username', '').strip()
+    password = form.get('api_password', '')
+    if not username and not password: return None
+    if not username: return 'Bitte einen MikroTik-API-Benutzernamen angeben.'
+    try:
+        port = int(form.get('api_port', 8728))
+        if not 1 <= port <= 65535: raise ValueError()
+    except ValueError: return 'Ungültiger MikroTik-API-Port.'
+    old = db().execute('SELECT * FROM mikrotik_api_credentials WHERE device_id=?', (device_id,)).fetchone()
+    if password: encrypted = encrypt_snmp_secret(password)
+    elif old: encrypted = old['password_encrypted']
+    else: return 'Bitte ein API-Passwort angeben.'
+    db().execute('INSERT INTO mikrotik_api_credentials(device_id,username,password_encrypted,port,use_tls) VALUES(?,?,?,?,?) ON CONFLICT(device_id) DO UPDATE SET username=excluded.username,password_encrypted=excluded.password_encrypted,port=excluded.port,use_tls=excluded.use_tls', (device_id, username, encrypted, port, 1 if form.get('api_use_tls') else 0))
+    return None
+
 def save_device_snmp_profile(device_id, form):
     """Speichert SNMPv3-Zugangsdaten zentral am Gerät."""
     username = form.get("snmp_username", "").strip()
@@ -957,7 +973,7 @@ def device_new():
     if request.method == "POST":
         snmp_error = save_device_snmp_profile(None, request.form)
         if snmp_error:
-            flash(snmp_error, "error")
+            flash(snmp_error or api_error, "error")
         else:
             cur = db().execute("INSERT INTO devices(site_id,name,address,device_type,notes) VALUES(?,?,?,?,?)",
                          (request.form["site_id"], request.form["name"].strip(), request.form["address"].strip(),
@@ -966,7 +982,8 @@ def device_new():
             db().commit()
             if request.form.get("snmp_username", "").strip():
                 save_device_snmp_profile(device_id, request.form)
-                db().commit()
+            api_error = save_mikrotik_api_profile(device_id, request.form)
+            db().commit()
             return redirect(url_for("index"))
     selected_site_id = request.args.get("site_id", type=int)
     if selected_site_id not in {site["id"] for site in sites}:
@@ -994,7 +1011,8 @@ def device_edit(device_id):
             flash("Ungültiger Gerätetyp.", "error")
         else:
             snmp_error = save_device_snmp_profile(device_id, request.form)
-            if snmp_error:
+            api_error = save_mikrotik_api_profile(device_id, request.form)
+            if snmp_error or api_error:
                 flash(snmp_error, "error")
             else:
                 db().execute("UPDATE devices SET site_id=?,name=?,address=?,device_type=?,notes=? WHERE id=?",
@@ -1108,7 +1126,7 @@ def check_new():
         snmp_auth_protocol = profile["auth_protocol"] if profile else "SHA1"
         valid_snmp = (kind != "snmp" or (profile is not None
                       and re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", target.lstrip("."))))
-        if kind not in ("ping", "systemd", "snmp") or not name or not valid_snmp or (kind in ("systemd", "snmp") and not target):
+        if kind not in ("ping", "systemd", "snmp", "mikrotik_rssi") or not name or not valid_snmp or (kind in ("systemd", "snmp", "mikrotik_rssi") and not target):
             flash("Bitte Prüftyp, Name, OID und SNMPv3-Zugangsdaten gültig ausfüllen. Passwörter müssen mindestens 8 Zeichen haben.", "error")
         else:
             if kind == "snmp":
@@ -1178,7 +1196,7 @@ def check_edit(check_id):
         snmp_auth_protocol = profile["auth_protocol"] if profile else "SHA1"
         valid_snmp = (kind != "snmp" or (profile is not None
                       and re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", target.lstrip("."))))
-        if kind not in ("ping", "systemd", "snmp") or not name or not valid_device or (kind in ("systemd", "snmp") and not target) or not (1 <= ssh_port <= 65535) or not interval or not threshold or not valid_snmp:
+        if kind not in ("ping", "systemd", "snmp") or not name or not valid_device or (kind in ("systemd", "snmp") and not target) or not (1 <= ssh_port <= 65535) or not interval or not threshold or not valid_snmp or (kind == "mikrotik_rssi" and not db().execute("SELECT 1 FROM mikrotik_api_credentials WHERE device_id=?", (device_id,)).fetchone()):
             flash("Bitte alle erforderlichen Angaben gültig ausfüllen. SNMPv3-Passwörter müssen mindestens 8 Zeichen haben.", "error")
         else:
             if kind == "snmp":
