@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel">
+  <h1>MikroTik-Sensoren erkennen</h1>
+  <p><strong>{{ device.name }}</strong> · {{ device.address }}</p>
+  <p class="muted">Die Erkennung liest die MikroTik-MIB-Tabelle <code>mtxrGaugeTable</code> per SNMPv3 aus. Es werden keine Einstellungen am Router verändert.</p>
+  <form method="post" class="form-actions">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="scan">
+    <button type="submit">Sensoren jetzt erkennen</button>
+    <a class="button secondary" href="{{ url_for('index') }}">Zur Übersicht</a>
+  </form>
+  {% if sensors is not none %}
+    {% if sensors %}
+      <h2>Gefundene Sensoren ({{ sensors|length }})</h2>
+      <p class="muted">Wähle die Sensoren aus, die als einzelne SNMP-Prüfungen angelegt werden sollen. Die angezeigten Messwerte stammen aus der Erkennungsabfrage.</p>
+      <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="create">
+        <div class="checks-compact">
+          {% for sensor in sensors %}
+          <label class="check-compact" style="grid-template-columns:auto minmax(180px,1fr) minmax(100px,auto);">
+            <input type="checkbox" name="selected_sensor" value="{{ sensor.index }}" checked>
+            <span class="check-name">
+              <strong>{{ sensor.name }}</strong>
+              <small>Index {{ sensor.index }} · OID {{ sensor.oid }}</small>
+              <input type="hidden" name="sensor_name_{{ sensor.index }}" value="{{ sensor.name }}">
+              <input type="hidden" name="sensor_oid_{{ sensor.index }}" value="{{ sensor.oid }}">
+              <input type="hidden" name="sensor_unit_{{ sensor.index }}" value="{{ sensor.stored_unit }}">
+            </span>
+            <strong>{{ sensor.current }}</strong>
+          </label>
+          {% endfor %}
+        </div>
+        <div class="form-actions">
+          <button type="submit">Ausgewählte Sensoren als Prüfungen anlegen</button>
+          <a class="button secondary" href="{{ url_for('index') }}">Abbrechen</a>
+        </div>
+      </form>
+    {% endif %}
+  {% endif %}
+</section>
+{% endblock %}
