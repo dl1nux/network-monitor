@@ -1127,7 +1127,7 @@ def check_new():
         snmp_auth_protocol = profile["auth_protocol"] if profile else "SHA1"
         valid_snmp = (kind != "snmp" or (profile is not None
                       and re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", target.lstrip("."))))
-        if kind not in ("ping", "systemd", "snmp", "mikrotik_rssi") or not name or not valid_snmp or (kind in ("systemd", "snmp", "mikrotik_rssi") and not target):
+        if kind not in ("ping", "systemd", "snmp", "mikrotik_rssi") or not name or not valid_snmp or (kind == "mikrotik_rssi" and not db().execute("SELECT 1 FROM mikrotik_api_credentials WHERE device_id=?", (device_id,)).fetchone()) or (kind in ("systemd", "snmp", "mikrotik_rssi") and not target):
             flash("Bitte Prüftyp, Name, OID und SNMPv3-Zugangsdaten gültig ausfüllen. Passwörter müssen mindestens 8 Zeichen haben.", "error")
         else:
             if kind == "snmp":
@@ -1213,8 +1213,8 @@ def check_edit(check_id):
                           request.form.get("ssh_user", "").strip(), ssh_port, interval, threshold,
                           snmp_user if kind == "snmp" else "", auth_enc if kind == "snmp" else "",
                           priv_enc if kind == "snmp" else "", snmp_unit if kind == "snmp" else "", snmp_auth_protocol if kind == "snmp" else "SHA1",
-                          None, snmp_threshold_operator if kind == "snmp" else "",
-                          (float(snmp_threshold_value) if kind == "snmp" and snmp_threshold_value else None), check_id))
+                          None, snmp_threshold_operator if kind in ("snmp", "mikrotik_rssi") else "",
+                          (float(snmp_threshold_value) if kind in ("snmp", "mikrotik_rssi") and snmp_threshold_value else None), check_id))
             db().commit()
             flash("Prüfung wurde aktualisiert.", "success")
             return redirect(url_for("index"))
