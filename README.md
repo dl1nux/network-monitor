@@ -8,7 +8,7 @@ Ein schlankes, selbst gehostetes Monitoring für Netzwerke und Linux-Dienste. Ge
 
 - Zentrales Dashboard für alle Standorte, Geräte und Überwachungsprüfungen.
 - Hierarchische Struktur: **Standort → Gerät → eine oder mehrere Prüfungen**.
-- Unterstützte Prüfarten: ICMP-Ping, Status eines entfernten `systemd`-Dienstes per SSH und SNMPv3-Abfragen mit SHA-256/AES-128 (authPriv).
+- Unterstützte Prüfarten: ICMP-Ping, Status eines entfernten `systemd`-Dienstes per SSH und SNMPv3-Abfragen mit SHA-1/AES-128 (authPriv).
 - Einstellbares Prüfintervall und konfigurierbare Anzahl aufeinanderfolgender Fehlversuche.
 - Telegram-Meldungen bei bestätigten Störungen und automatische Entwarnung, sobald die Prüfung wieder erfolgreich ist.
 - Administrator-Anmeldung, Passwort-Hashing, CSRF-Schutz und sichere Sitzungs-Cookies.
@@ -374,7 +374,7 @@ Network Monitor unterstützt SNMPv3-Abfragen mit Authentifizierung und Verschlü
 2. Wähle **Prüfung anlegen** und als Prüftyp **SNMPv3 (verschlüsselt)**.
 3. Trage eine numerische OID ein. Der Standardport ist UDP 161.
 4. Trage SNMPv3-Benutzername, Authentifizierungs-Passwort und Verschlüsselungs-Passwort ein.
-5. Als Protokolle verwendet Network Monitor SHA-256 zur Authentifizierung und AES-128 zur Verschlüsselung. Der SNMP-Agent des Routers muss diese Kombination unterstützen.
+5. Als Protokolle verwendet Network Monitor SHA-1 zur Authentifizierung und AES-128 zur Verschlüsselung. Der SNMP-Agent des Routers muss diese Kombination unterstützen.
 6. Optional kannst du eine Einheit wie `V`, `°C` oder `%` angeben. Die bekannten MikroTik-Spannungs- und Temperatur-OIDs werden bei Einheit `V` bzw. `°C` automatisch durch 10 geteilt.
 
 SNMPv3-Zugangsdaten werden aus Sicherheitsgründen nicht in JSON-Exporte aufgenommen. Importierte SNMP-Prüfungen werden deshalb zunächst deaktiviert angelegt; trage die Zugangsdaten in der Prüfung erneut ein und aktiviere sie anschließend. Die Passwörter werden mit einem lokalen Fernet-Schlüssel verschlüsselt in SQLite gespeichert. Der Schlüssel liegt im Datenbankverzeichnis als `.snmp-fernet.key` mit Dateirechten 0600. Sichere Datenbank **und** Schlüssel gemeinsam; ohne den Schlüssel können gespeicherte SNMPv3-Passwörter nach einer Wiederherstellung nicht entschlüsselt werden. Schütze das gesamte Datenbankverzeichnis vor unberechtigtem Zugriff.
@@ -441,12 +441,12 @@ Bei Routern anderer Hersteller ist das Grundprinzip gleich, die Konfigurationsme
 
 1. SNMP-Agent aktivieren.
 2. Einen SNMPv3-Benutzer bzw. eine SNMPv3-Zugangskonfiguration mit Sicherheitsstufe **authPriv** anlegen.
-3. SHA-256 als Authentifizierungsalgorithmus und AES-128 als Verschlüsselung wählen, sofern unterstützt.
+3. SHA-1 als Authentifizierungsalgorithmus und AES-128 als Verschlüsselung wählen. Network Monitor verwendet derzeit SHA-1/AES-128, damit die Konfiguration auch mit RouterOS 7.24.8 und dessen in WinBox angebotenen Optionen kompatibel ist.
 4. Ausschließlich Lesezugriff erlauben und den Zugriff auf die Quell-IP des Monitoring-Rechners beschränken.
 5. UDP 161 in der Geräte-Firewall nur für diesen Monitoring-Rechner freigeben.
 6. Die herstellerspezifische OID für den gewünschten Messwert ermitteln und in Network Monitor eintragen.
 
-Die MikroTik-CLI-Befehle sind nicht auf andere Hersteller übertragbar. Bei manchen Geräten heißen SNMPv3-Benutzer, Views und Gruppen anders. Verwende die jeweilige Herstellerdokumentation. Wenn ein Router SHA-256 oder AES-128 nicht unterstützt, kann Network Monitor ihn mit der derzeit fest vorgegebenen Protokollkombination nicht abfragen.
+Die MikroTik-CLI-Befehle sind nicht auf andere Hersteller übertragbar. Bei manchen Geräten heißen SNMPv3-Benutzer, Views und Gruppen anders. Verwende die jeweilige Herstellerdokumentation. Wenn ein Router SHA-1 oder AES-128 nicht unterstützt, kann Network Monitor ihn mit der derzeit fest vorgegebenen Protokollkombination nicht abfragen.
 
 ### SNMPv3 testen und Fehler beheben
 
