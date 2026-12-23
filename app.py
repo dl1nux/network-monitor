@@ -1145,7 +1145,7 @@ def backup_export():
                     "target": x["target"], "ssh_host": x["ssh_host"], "ssh_user": x["ssh_user"],
                     "ssh_port": x["ssh_port"], "interval_seconds": x["interval_seconds"],
                     "failure_threshold": x["failure_threshold"], "enabled": x["enabled"],
-                     "snmp_username": x["snmp_username"], "snmp_unit": x["snmp_unit"]} for x in checks]
+                     "snmp_username": x["snmp_username"], "snmp_unit": x["snmp_unit"], "snmp_auth_protocol": x["snmp_auth_protocol"]} for x in checks]
     }
     response = jsonify(payload)
     response.headers["Content-Disposition"] = "attachment; filename=network-monitor-export.json"
@@ -1192,7 +1192,7 @@ def backup():
                    check.get("ssh_user",""), check.get("ssh_port",22), check.get("interval_seconds",60),
                    check.get("failure_threshold",3), 0 if check["check_type"] == "snmp" else check.get("enabled",1),
                    check.get("snmp_username","") if check["check_type"] == "snmp" else "",
-                   check.get("snmp_unit","") if check["check_type"] == "snmp" else ""))
+                   check.get("snmp_unit","") if check["check_type"] == "snmp" else "",\n                   check.get("snmp_auth_protocol","SHA1") if check["check_type"] == "snmp" else "SHA1"))
         conn.commit()
         flash("Ausgewählte Definitionen wurden importiert.", "success")
     except Exception as exc:
