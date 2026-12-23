@@ -569,13 +569,39 @@ sudo systemctl status caddy
 
 Gib in der Firewall nur den benötigten Zugriff auf TCP-Port 443 frei (bei Let's Encrypt zusätzlich je nach Validierung Port 80). Port 8080 muss nicht aus dem Netzwerk erreichbar sein.
 
-Das lokale Root-Zertifikat liegt bei der Paketinstallation üblicherweise hier:
+#### Lokale Caddy-CA auf dem Monitoring-Rechner vertrauen
+
+Bei `tls internal` erzeugt Caddy eine eigene lokale Zertifizierungsstelle. Der Caddy-Dienst läuft aus Sicherheitsgründen als unprivilegierter Benutzer `caddy` und darf den System-Zertifikatsspeicher nicht selbst verändern. Deshalb kann beim ersten Laden der Konfiguration eine Meldung wie `caddy : user NOT in sudoers` bzw. `failed to install root certificate` im Journal erscheinen. **Das ist erwartbar und kein Grund, den Benutzer `caddy` in die sudoers-Datei aufzunehmen.** Das Serverzertifikat kann trotzdem bereits erfolgreich ausgestellt worden sein.
+
+Nachdem Caddy die Konfiguration geladen und das Zertifikat erzeugt hat, installiere die lokale CA auf dem **Monitoring-Rechner** mit dem dafür vorgesehenen Caddy-Befehl:
+
+```bash
+sudo caddy trust
+```
+
+Der Befehl benötigt Root-Rechte und installiert das Root-Zertifikat in die lokalen Trust Stores. Er fragt die laufende Caddy-Instanz über deren lokale Admin-API ab. Die Admin-API (standardmäßig Port 2019) darf dafür nicht im Netzwerk freigegeben werden.
+
+#### Root-Zertifikat auf den zugreifenden PCs installieren
+
+Das Vertrauen auf dem Monitoring-Rechner allein reicht nicht: **Jeder PC, jedes Smartphone und jedes andere Gerät, das die Weboberfläche aufruft, muss der Caddy-CA ebenfalls vertrauen.** Das gilt besonders bei einem internen Zertifikat für eine IP-Adresse oder einen HAMNET-DNS-Namen.
+
+Das öffentliche Root-Zertifikat liegt bei der Paketinstallation üblicherweise hier:
 
 ```text
 /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt
 ```
 
-Übertrage nur das öffentliche `root.crt` sicher auf die zugreifenden Clients und installiere es dort als vertrauenswürdige Stammzertifizierungsstelle. **Niemals** den privaten Schlüssel aus dem Caddy-Datenverzeichnis verteilen. Caddy muss Schreibzugriff auf sein Datenverzeichnis behalten; sichere dieses Verzeichnis entsprechend.
+Kopiere es auf dem **Monitoring-Rechner** zunächst an einen für den normalen Benutzer lesbaren Ort:
+
+```bash
+sudo install -m 0644 -o pi -g pi /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt /home/pi/caddy-local-root.crt
+```
+
+Ersetze `pi` bei Bedarf durch deinen tatsächlichen Linux-Benutzernamen. Übertrage anschließend `/home/pi/caddy-local-root.crt` sicher auf den **normalen PC**, zum Beispiel mit WinSCP oder SCP. Installiere die Datei dort als vertrauenswürdige Stammzertifizierungsstelle (unter Windows im Zertifikatsspeicher **Vertrauenswürdige Stammzertifizierungsstellen**; unter Linux im System-CA-Speicher). Firefox und manche andere Browser verwalten eigene Zertifikatsspeicher; importiere die CA dort bei Bedarf zusätzlich.
+
+Rufe die Weboberfläche anschließend exakt mit dem Hostnamen oder der IP-Adresse auf, für die Caddy das Zertifikat ausgestellt hat. Bei einer IP-Adresse muss dieselbe IP im Caddyfile stehen wie in der Browser-Adresse.
+
+**Sicherheit:** Verteile ausschließlich `root.crt`, niemals `root.key` oder andere private Schlüssel aus dem Caddy-Datenverzeichnis. Die Root-CA ist eine Vertrauenswurzel: Installiere sie nur auf eigenen, vertrauenswürdigen Geräten. Caddy muss Schreibzugriff auf sein Datenverzeichnis behalten; sichere dieses Verzeichnis entsprechend.
 
 ### 3. Sichere Cookies aktivieren
 
