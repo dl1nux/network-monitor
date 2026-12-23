@@ -1003,7 +1003,7 @@ def device_snmp_discovery(device_id):
             allowed_units = ("°C", "U/min", "dV", "dA", "dW", "Status")
             if (not name or unit not in allowed_units
                     or oid != f"{MIKROTIK_GAUGE_VALUE_BASE}.{index}"
-                    or not re.fullmatch(r"[0-9]+(?:\\.[0-9]+)+", oid)):
+                    or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", oid)):
                 continue
             exists = db().execute("SELECT 1 FROM checks WHERE device_id=? AND check_type='snmp' AND target=?", (device_id, oid)).fetchone()
             if exists:
