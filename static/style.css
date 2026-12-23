@@ -93,3 +93,9 @@ button,.button,input,select,textarea,.status,.panel,.card,.flash,.alert{border-r
 .accent-swatches{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 20px}
 .accent-swatch{width:34px;height:34px;min-width:34px;padding:0;margin:0;border:2px solid #d5deea;background:var(--swatch);cursor:pointer}
 .accent-swatch:hover,.accent-swatch:focus{outline:2px solid var(--accent);outline-offset:3px}
+
+/* Separat einstellbare Farbe für Bedienelemente und allgemeine UI-Akzente */
+body{--ui-accent:var(--ui-accent,#3984d6)}
+a,.link{color:var(--ui-accent)}
+.button,button{background:var(--ui-accent)}
+.accent-swatch:focus,.accent-swatch:hover{outline-color:var(--ui-accent)}
