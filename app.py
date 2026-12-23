@@ -296,7 +296,10 @@ def index():
     for r in rows:
         if r["check_id"] and r["enabled"]:
             counts[r["last_status"] if r["last_status"] in counts else "unknown"] += 1
-    return render_template("index.html", rows=rows, counts=counts)
+    site_device_counts = {r["id"]: r["n"] for r in db().execute("SELECT site_id id, COUNT(*) n FROM devices GROUP BY site_id")}
+    device_check_counts = {r["id"]: r["n"] for r in db().execute("SELECT device_id id, COUNT(*) n FROM checks GROUP BY device_id")}
+    return render_template("index.html", rows=rows, counts=counts,
+                           site_device_counts=site_device_counts, device_check_counts=device_check_counts)
 
 
 @app.route("/setup", methods=["GET", "POST"])
@@ -612,6 +615,19 @@ def site_edit(site_id):
     return render_template("site_form.html", site=site, editing=True)
 
 
+@app.post("/sites/<int:site_id>/delete")
+@logged_in
+def site_delete(site_id):
+    children = db().execute("SELECT COUNT(*) FROM devices WHERE site_id=?", (site_id,)).fetchone()[0]
+    if children:
+        flash("Standort kann nicht gelöscht werden: Es sind noch Geräte vorhanden.", "error")
+    else:
+        cur = db().execute("DELETE FROM sites WHERE id=?", (site_id,))
+        db().commit()
+        flash("Standort wurde gelöscht." if cur.rowcount else "Standort nicht gefunden.", "success" if cur.rowcount else "error")
+    return redirect(url_for("index"))
+
+
 @app.route("/devices/new", methods=["GET", "POST"])
 @logged_in
 def device_new():
@@ -653,6 +669,19 @@ def device_edit(device_id):
             flash("Gerät wurde aktualisiert.", "success")
             return redirect(url_for("index"))
     return render_template("device_form.html", sites=sites, device=device, editing=True)
+
+
+@app.post("/devices/<int:device_id>/delete")
+@logged_in
+def device_delete(device_id):
+    children = db().execute("SELECT COUNT(*) FROM checks WHERE device_id=?", (device_id,)).fetchone()[0]
+    if children:
+        flash("Gerät kann nicht gelöscht werden: Es sind noch Prüfungen vorhanden.", "error")
+    else:
+        cur = db().execute("DELETE FROM devices WHERE id=?", (device_id,))
+        db().commit()
+        flash("Gerät wurde gelöscht." if cur.rowcount else "Gerät nicht gefunden.", "success" if cur.rowcount else "error")
+    return redirect(url_for("index"))
 
 
 @app.route("/checks/new", methods=["GET", "POST"])
@@ -709,6 +738,15 @@ def check_edit(check_id):
             flash("Prüfung wurde aktualisiert.", "success")
             return redirect(url_for("index"))
     return render_template("check_form.html", devices=devices, check=check, editing=True)
+
+
+@app.post("/checks/<int:check_id>/delete")
+@logged_in
+def check_delete(check_id):
+    cur = db().execute("DELETE FROM checks WHERE id=?", (check_id,))
+    db().commit()
+    flash("Prüfung wurde gelöscht." if cur.rowcount else "Prüfung nicht gefunden.", "success" if cur.rowcount else "error")
+    return redirect(url_for("index"))
 
 
 @app.post("/checks/<int:check_id>/run")
