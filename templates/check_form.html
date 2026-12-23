@@ -33,16 +33,7 @@
         <label>Einheit (optional)<input name="snmp_unit" id="snmp_unit" value="{{ check.snmp_unit if check else '' }}" placeholder="V, °C, %, W …"></label>
         <label>Mindestwert (optional)<input type="number" name="snmp_min_value" id="snmp_min_value" value="{{ check.snmp_min_value if check and check.snmp_min_value is not none else '' }}" step="0.1" placeholder="z. B. 20"></label>
         <p class="muted">Bei Spannungsprüfungen wird bei Unterschreitung des Mindestwerts eine Störung ausgelöst. Für RB5009-Versorgungseingänge ist 20 V voreingestellt.</p>
-        <label>SNMPv3-Benutzername<input id="snmp_username" name="snmp_username" value="{{ (snmp_profile.username if snmp_profile else (check.snmp_username if check else '')) }}" autocomplete="off"></label>
-        <label>Authentifizierungsverfahren<select name="snmp_auth_protocol">
-          {% for protocol, label in [('MD5','MD5 (alt)'),('SHA1','SHA-1'),('SHA224','SHA-224'),('SHA256','SHA-256'),('SHA384','SHA-384'),('SHA512','SHA-512')] %}
-          <option value="{{ protocol }}" {% if (snmp_profile and snmp_profile.auth_protocol == protocol) or (not snmp_profile and check and check.snmp_auth_protocol == protocol) or (not snmp_profile and not check and protocol == 'SHA1') %}selected{% endif %}>{{ label }}</option>
-          {% endfor %}
-        </select></label>
-        <label>Authentifizierungs-Passwort<input type="password" name="snmp_auth_password" autocomplete="new-password" placeholder="Nur bei neuen Zugangsdaten eingeben"></label>
-        <label>Verschlüsselungs-Passwort<input type="password" name="snmp_priv_password" autocomplete="new-password" placeholder="Nur bei neuen Zugangsdaten eingeben"></label>
-        <p class="muted" id="snmp_profile_hint">{% if snmp_profile %}Für dieses Gerät sind SNMPv3-Zugangsdaten gespeichert. Passwortfelder leer lassen, um sie weiterzuverwenden.{% else %}Noch keine SNMPv3-Zugangsdaten für dieses Gerät gespeichert. Beim ersten Anlegen einer SNMP-Prüfung bitte beide Passwörter eingeben.{% endif %}</p>
-        <p class="muted">Die SNMPv3-Zugangsdaten werden einmal pro Gerät gespeichert und von allen SNMP-Prüfungen dieses Geräts verwendet. Änderungen an den Zugangsdaten gelten für alle Prüfungen des Geräts. Passwörter werden verschlüsselt gespeichert. Zieladresse ist die IP-Adresse des ausgewählten Geräts, UDP-Port 161.</p>
+        <p class="muted">SNMPv3-Zugangsdaten werden in den Geräteeinstellungen hinterlegt und von allen Prüfungen dieses Geräts verwendet.</p>
       </div>
       <label>SSH-Host (optional)<input name="ssh_host" value="{{ check.ssh_host if check else '' }}"></label>
       <label>SSH-Benutzer (bei systemd erforderlich)<input name="ssh_user" value="{{ check.ssh_user if check else 'monitor' }}" placeholder="monitor"></label>
@@ -66,25 +57,6 @@
         const sensor = document.getElementById("snmp_sensor");
         const unit = document.getElementById("snmp_unit");
         const minimum = document.getElementById("snmp_min_value");
-        const deviceSelect = document.getElementById("device_id");
-        const snmpUser = document.getElementById("snmp_username");
-        const authProtocol = document.querySelector('[name="snmp_auth_protocol"]');
-        const profileHint = document.getElementById("snmp_profile_hint");
-        async function loadSnmpProfile() {
-          try {
-            const response = await fetch("/api/devices/" + encodeURIComponent(deviceSelect.value) + "/snmp-profile", {credentials: "same-origin"});
-            if (!response.ok) throw new Error("Profil konnte nicht geladen werden");
-            const profile = await response.json();
-            snmpUser.value = profile.username || "";
-            authProtocol.value = profile.auth_protocol || "SHA1";
-            profileHint.textContent = profile.username
-              ? "Für dieses Gerät sind SNMPv3-Zugangsdaten gespeichert. Passwortfelder leer lassen, um sie weiterzuverwenden."
-              : "Noch keine SNMPv3-Zugangsdaten für dieses Gerät gespeichert. Beim ersten Anlegen einer SNMP-Prüfung bitte beide Passwörter eingeben.";
-          } catch (error) {
-            profileHint.textContent = "Gespeichertes SNMPv3-Profil konnte nicht geladen werden. Bitte Seite neu laden.";
-          }
-        }
-        deviceSelect.addEventListener("change", loadSnmpProfile);
         function updateSensor() {
           const sensors = {
             "jack-voltage": "1.3.6.1.4.1.14988.1.1.3.100.1.3.7201",
