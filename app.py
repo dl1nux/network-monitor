@@ -1192,7 +1192,8 @@ def backup():
                    check.get("ssh_user",""), check.get("ssh_port",22), check.get("interval_seconds",60),
                    check.get("failure_threshold",3), 0 if check["check_type"] == "snmp" else check.get("enabled",1),
                    check.get("snmp_username","") if check["check_type"] == "snmp" else "",
-                   check.get("snmp_unit","") if check["check_type"] == "snmp" else "",\n                   check.get("snmp_auth_protocol","SHA1") if check["check_type"] == "snmp" else "SHA1"))
+                   check.get("snmp_unit","") if check["check_type"] == "snmp" else "",
+                   check.get("snmp_auth_protocol","SHA1") if check["check_type"] == "snmp" else "SHA1"))
         conn.commit()
         flash("Ausgewählte Definitionen wurden importiert.", "success")
     except Exception as exc:
