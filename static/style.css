@@ -36,3 +36,12 @@
 .dashboard-tools input,.dashboard-tools select{background:#0d1929;color:#f2f6fb;border:1px solid #6685a5;border-radius:0!important}
 button,.button,input,select,textarea,.status,.panel,.card,.flash,.alert{border-radius:0!important}
 .site-summary .button,.device-summary .button,.check-controls .button{border-radius:0!important}
+
+/* Mehr Luft zwischen Standortgruppen und klare Löschaktionen */
+.site-compact{margin:26px 0 30px}
+.site-summary{padding:14px 16px}
+.site-devices{padding:12px 14px 14px}
+.site-summary-actions form,.device-actions form,.check-controls form{display:inline-flex;align-items:center;margin:0}
+.delete-link{color:#ff8585!important}
+.delete-link:hover{color:#ffb0b0!important;text-decoration:underline}
+.site-summary-actions,.device-actions{gap:14px}
