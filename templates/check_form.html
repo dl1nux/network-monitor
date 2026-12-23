@@ -94,7 +94,7 @@
             peerSelect.innerHTML = '<option value="">Bitte auswählen …</option>';
             for (const peer of (data.peers || [])) {
               const option = document.createElement("option"); option.value = peer.mac;
-              option.textContent = peer.mac + (peer.interface ? " · " + peer.interface : "") + (peer.ssid ? " · " + peer.ssid : "") + (peer.signal ? " · " + peer.signal : "");
+              option.textContent = (peer.radio_name ? peer.radio_name + " · " : "") + peer.mac + (peer.interface ? " · " + peer.interface : "") + (peer.ssid ? " · " + peer.ssid : "") + (peer.signal ? " · " + peer.signal : "");
               peerSelect.appendChild(option);
             }
             peerStatus.textContent = data.ok ? (data.peers.length ? data.peers.length + " Gegenstelle(n) gefunden." : "Keine registrierten Gegenstellen gefunden.") : (data.message || "Abruf fehlgeschlagen.");
