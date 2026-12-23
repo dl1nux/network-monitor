@@ -32,6 +32,10 @@
           </label>
           {% endfor %}
         </div>
+        <label>Prüfintervall für alle ausgewählten Sensoren (Sekunden)
+          <input type="number" name="interval_seconds" value="300" min="10" max="86400" required>
+        </label>
+        <p class="muted">Standard: 300 Sekunden (5 Minuten). Der Wert gilt für alle neu angelegten Sensorprüfungen.</p>
         <div class="form-actions">
           <button type="submit">Ausgewählte Sensoren als Prüfungen anlegen</button>
           <a class="button secondary" href="{{ url_for('index') }}">Abbrechen</a>
