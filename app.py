@@ -840,6 +840,14 @@ def check_new():
         if kind == "snmp" and sensor in ("jack-voltage", "2pin-voltage"):
             sensor_index = {"jack-voltage": "7201", "2pin-voltage": "7202"}[sensor]
             target = f"1.3.6.1.4.1.14988.1.1.3.100.1.3.{sensor_index}"
+            snmp_unit = "V"
+            snmp_min_value = request.form.get("snmp_min_value", "").strip() or "20"
+            snmp_unit = "V"
+            snmp_min_value = request.form.get("snmp_min_value", "").strip() or "20"
+        snmp_unit = locals().get("snmp_unit", request.form.get("snmp_unit", "").strip())
+        snmp_min_value = locals().get("snmp_min_value", request.form.get("snmp_min_value", "").strip())
+        snmp_unit = locals().get("snmp_unit", request.form.get("snmp_unit", "").strip())
+        snmp_min_value = locals().get("snmp_min_value", request.form.get("snmp_min_value", "").strip())
         snmp_user = request.form.get("snmp_username", "").strip()
         snmp_auth = request.form.get("snmp_auth_password", "")
         snmp_priv = request.form.get("snmp_priv_password", "")
@@ -858,8 +866,8 @@ def check_new():
                max(1, int(request.form.get("failure_threshold", 3))), snmp_user,
                encrypt_snmp_secret(snmp_auth) if kind == "snmp" else "",
                encrypt_snmp_secret(snmp_priv) if kind == "snmp" else "",
-               request.form.get("snmp_unit", "").strip() if kind == "snmp" else "", snmp_auth_protocol if kind == "snmp" else "SHA1",
-               (float(request.form["snmp_min_value"]) if kind == "snmp" and request.form.get("snmp_min_value", "").strip() else None)))
+               snmp_unit if kind == "snmp" else "", snmp_auth_protocol if kind == "snmp" else "SHA1",
+               (float(snmp_min_value) if kind == "snmp" and snmp_min_value else None)))
             db().commit()
             return redirect(url_for("index"))
     selected_device_id = request.args.get("device_id", type=int)
@@ -908,8 +916,8 @@ def check_edit(check_id):
                          (device_id, name, kind, target, request.form.get("ssh_host", "").strip(),
                           request.form.get("ssh_user", "").strip(), ssh_port, interval, threshold,
                           snmp_user if kind == "snmp" else "", auth_enc if kind == "snmp" else "",
-                          priv_enc if kind == "snmp" else "", request.form.get("snmp_unit", "").strip() if kind == "snmp" else "", snmp_auth_protocol if kind == "snmp" else "SHA1",
-                          (float(request.form["snmp_min_value"]) if kind == "snmp" and request.form.get("snmp_min_value", "").strip() else None), check_id))
+                          priv_enc if kind == "snmp" else "", snmp_unit if kind == "snmp" else "", snmp_auth_protocol if kind == "snmp" else "SHA1",
+                          (float(snmp_min_value) if kind == "snmp" and snmp_min_value else None), check_id))
             db().commit()
             flash("Prüfung wurde aktualisiert.", "success")
             return redirect(url_for("index"))
