@@ -433,7 +433,14 @@ Die folgenden MikroTik-OIDs sind häufig verfügbar. Die tatsächliche Unterstü
 | CPU-Last | `1.3.6.1.4.1.14988.1.1.3.11.0` | Häufig Prozent; modell-/versionsabhängig prüfen |
 | System-Uptime | `1.3.6.1.2.1.1.3.0` | SNMP-Timeticks |
 
-Beispiel: Für die Eingangsspannung des RB5009 eine SNMP-Prüfung mit OID `1.3.6.1.4.1.14988.1.1.3.8.0` und Einheit `V` anlegen. Ob der RB5009 den Wert tatsächlich bereitstellt, muss die Abfrage am konkreten Gerät bestätigen.
+**RB5009 – einzelne Versorgungseingänge überwachen:** Bei RouterOS werden die Health-Sensoren als Tabelle ausgegeben. Mit `/system/health/print oid` erhältst du je Sensor die OIDs für Name, Wert und Typ. Für den RB5009 mit den Health-Indizes 7201 und 7202 lauten die Messwert-OIDs:
+
+- DC-Hohlbuchse (`jack-voltage`): `1.3.6.1.4.1.14988.1.1.3.100.1.3.7201`
+- 2-Pin-Eingang (`2pin-voltage`): `1.3.6.1.4.1.14988.1.1.3.100.1.3.7202`
+
+Lege für jeden verwendeten Eingang eine eigene SNMPv3-Prüfung an und wähle den Sensor im Feld **MikroTik RB5009 – Versorgungseingang** aus. Network Monitor trägt die passende OID und die Einheit Volt automatisch ein. Der PoE-Eingang wird bewusst nicht angeboten; nicht verwendete Eingänge sollen keine Fehlalarme verursachen. Der Mindestwert ist je Prüfung einstellbar und für die RB5009-Auswahl standardmäßig auf **20 V** gesetzt. Bei einer Messung unterhalb dieses Werts wird die Prüfung als fehlgeschlagen gewertet und nach der konfigurierten Anzahl von Fehlversuchen eine Störungsmeldung einschließlich Telegram-Alarm ausgelöst.
+
+Die Sensorindizes können je nach Gerät und RouterOS-Version abweichen. Kontrolliere sie deshalb immer mit `/system/health/print` und `/system/health/print oid`, bevor du eine manuelle OID übernimmst.
 
 ### Andere Router und SNMP-Agenten
 
