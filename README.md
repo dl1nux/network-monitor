@@ -377,7 +377,7 @@ Network Monitor unterstützt SNMPv3-Abfragen mit Authentifizierung und Verschlü
 5. Als Protokolle verwendet Network Monitor SHA-256 zur Authentifizierung und AES-128 zur Verschlüsselung. Der SNMP-Agent des Routers muss diese Kombination unterstützen.
 6. Optional kannst du eine Einheit wie `V`, `°C` oder `%` angeben. Die bekannten MikroTik-Spannungs- und Temperatur-OIDs werden bei Einheit `V` bzw. `°C` automatisch durch 10 geteilt.
 
-Die Passwörter werden mit einem lokalen Fernet-Schlüssel verschlüsselt in SQLite gespeichert. Der Schlüssel liegt im Datenbankverzeichnis als `.snmp-fernet.key` mit Dateirechten 0600. Sichere Datenbank **und** Schlüssel gemeinsam; ohne den Schlüssel können gespeicherte SNMPv3-Passwörter nach einer Wiederherstellung nicht entschlüsselt werden. Schütze das gesamte Datenbankverzeichnis vor unberechtigtem Zugriff.
+SNMPv3-Zugangsdaten werden aus Sicherheitsgründen nicht in JSON-Exporte aufgenommen. Importierte SNMP-Prüfungen werden deshalb zunächst deaktiviert angelegt; trage die Zugangsdaten in der Prüfung erneut ein und aktiviere sie anschließend. Die Passwörter werden mit einem lokalen Fernet-Schlüssel verschlüsselt in SQLite gespeichert. Der Schlüssel liegt im Datenbankverzeichnis als `.snmp-fernet.key` mit Dateirechten 0600. Sichere Datenbank **und** Schlüssel gemeinsam; ohne den Schlüssel können gespeicherte SNMPv3-Passwörter nach einer Wiederherstellung nicht entschlüsselt werden. Schütze das gesamte Datenbankverzeichnis vor unberechtigtem Zugriff.
 
 ### MikroTik RouterOS 7 konfigurieren
 
