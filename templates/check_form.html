@@ -29,7 +29,7 @@
             <option value="poe-in-voltage">PoE-Eingang (poe-in-voltage)</option>
           </select>
         </label>
-        <p class="muted">Die beiden Versorgungseingänge werden über ihre RouterOS-Health-OIDs ausgelesen. PoE-Eingang wird bewusst nicht angeboten.</p>
+        <p class="muted">Die Versorgungseingänge werden über ihre RouterOS-Health-OIDs ausgelesen. Wähle nur Sensoren aus, die dein Router tatsächlich besitzt und verwendet.</p>
         <label>Einheit (optional)<input name="snmp_unit" id="snmp_unit" value="{{ check.snmp_unit if check else '' }}" placeholder="V, °C, %, W …"></label>
         <label>Mindestwert (optional)<input type="number" name="snmp_min_value" id="snmp_min_value" value="{{ check.snmp_min_value if check and check.snmp_min_value is not none else '' }}" step="0.1" placeholder="z. B. 20"></label>
         <p class="muted">Bei Spannungsprüfungen wird bei Unterschreitung des Mindestwerts eine Störung ausgelöst. Für RB5009-Versorgungseingänge ist 20 V voreingestellt.</p>
@@ -48,7 +48,10 @@
       <label>SSH-Port<input type="number" name="ssh_port" value="{{ check.ssh_port if check else 22 }}" min="1" max="65535"></label>
       <label>Prüfintervall (Sekunden)<input type="number" name="interval_seconds" value="{{ check.interval_seconds if check else 60 }}" min="10"></label>
       <label>Fehlversuche bis Alarm<input type="number" name="failure_threshold" value="{{ check.failure_threshold if check else 3 }}" min="1"></label>
-      <button>{{ 'Änderungen speichern' if editing else 'Prüfung speichern' }}</button>
+      <div class="form-actions">
+        <button type="submit">{{ 'Änderungen speichern' if editing else 'Prüfung speichern' }}</button>
+        <a class="button secondary" href="{{ url_for('index') }}">Abbrechen</a>
+      </div>
     </form>
     <script>
       (() => {
