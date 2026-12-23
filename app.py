@@ -1186,8 +1186,8 @@ def backup():
                 if check.get("check_type") not in ("ping", "systemd", "snmp"):
                     raise ValueError("Ungültiger Prüftyp im Import.")
                 conn.execute("""INSERT INTO checks(device_id,name,check_type,target,ssh_host,ssh_user,ssh_port,interval_seconds,failure_threshold,enabled,
-                                snmp_username,snmp_unit)
-                  VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                snmp_username,snmp_unit,snmp_auth_protocol)
+                  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                   (device_map[parent], check["name"], check["check_type"], check["target"], check.get("ssh_host",""),
                    check.get("ssh_user",""), check.get("ssh_port",22), check.get("interval_seconds",60),
                    check.get("failure_threshold",3), 0 if check["check_type"] == "snmp" else check.get("enabled",1),
