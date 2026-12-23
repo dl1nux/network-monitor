@@ -370,15 +370,15 @@ Network Monitor unterstützt SNMPv3-Abfragen mit Authentifizierung und Verschlü
 
 ### Prüfung in Network Monitor anlegen
 
-1. Lege den Router wie gewohnt als Gerät an. Als Geräteadresse verwendest du die IP-Adresse, unter der der Router vom Monitoring-Rechner erreichbar ist.
-2. Wähle **Prüfung anlegen** und als Prüftyp **SNMPv3 (verschlüsselt)**.
-3. Trage eine numerische OID ein. Der Standardport ist UDP 161.
-4. Beim ersten Anlegen einer SNMP-Prüfung für dieses Gerät trägst du SNMPv3-Benutzername, Authentifizierungs-Passwort und Verschlüsselungs-Passwort ein.
-5. Diese SNMPv3-Zugangsdaten werden anschließend einmalig pro Gerät gespeichert und automatisch für alle weiteren SNMP-Prüfungen desselben Geräts verwendet. Bei zusätzlichen Prüfungen bleiben die Passwortfelder leer. Wenn du Zugangsdaten änderst, gilt die Änderung für sämtliche SNMP-Prüfungen dieses Geräts.
+1. Lege den Router als Gerät an oder öffne die Geräteeinstellungen eines bestehenden Routers. Als Geräteadresse verwendest du die IP-Adresse, unter der der Router vom Monitoring-Rechner erreichbar ist.
+2. Hinterlege im Bereich **SNMPv3-Zugangsdaten** den SNMPv3-Benutzernamen, das Authentifizierungsverfahren sowie Authentifizierungs- und Verschlüsselungs-Passwort. Diese Zugangsdaten werden verschlüsselt einmal pro Gerät gespeichert. Bei späteren Änderungen in den Geräteeinstellungen bleiben die Passwortfelder leer, wenn die gespeicherten Passwörter unverändert bleiben sollen.
+3. Wähle **Prüfung anlegen** und als Prüftyp **SNMPv3 (verschlüsselt)**.
+4. Trage eine numerische OID ein. Der Standardport ist UDP 161. Die Prüfung verwendet automatisch die am Gerät hinterlegten Zugangsdaten; im Prüfungsformular müssen keine SNMP-Passwörter eingegeben werden.
+5. Alle SNMP-Prüfungen desselben Geräts verwenden dieses gemeinsame Profil. Änderungen der Zugangsdaten in den Geräteeinstellungen gelten für sämtliche SNMP-Prüfungen des Geräts.
 6. Als Protokolle verwendet Network Monitor das ausgewählte Authentifizierungsverfahren und AES-128 zur Verschlüsselung. Der SNMP-Agent des Routers muss diese Kombination unterstützen.
 7. Optional kannst du eine Einheit wie `V`, `°C` oder `%` angeben. Die bekannten MikroTik-Spannungs- und Temperatur-OIDs werden bei Einheit `V` bzw. `°C` automatisch durch 10 geteilt.
 
-SNMPv3-Zugangsdaten werden aus Sicherheitsgründen nicht in JSON-Exporte aufgenommen. Importierte SNMP-Prüfungen werden deshalb zunächst deaktiviert angelegt; trage die Zugangsdaten in der Prüfung erneut ein und aktiviere sie anschließend. Die Passwörter werden mit einem lokalen Fernet-Schlüssel verschlüsselt in SQLite gespeichert. Der Schlüssel liegt im Datenbankverzeichnis als `.snmp-fernet.key` mit Dateirechten 0600. Sichere Datenbank **und** Schlüssel gemeinsam; ohne den Schlüssel können gespeicherte SNMPv3-Passwörter nach einer Wiederherstellung nicht entschlüsselt werden. Schütze das gesamte Datenbankverzeichnis vor unberechtigtem Zugriff.
+SNMPv3-Zugangsdaten werden aus Sicherheitsgründen nicht in JSON-Exporte aufgenommen. Importierte SNMP-Prüfungen werden deshalb zunächst deaktiviert angelegt; hinterlege die Zugangsdaten in den Geräteeinstellungen und aktiviere sie anschließend. Die Passwörter werden mit einem lokalen Fernet-Schlüssel verschlüsselt in SQLite gespeichert. Der Schlüssel liegt im Datenbankverzeichnis als `.snmp-fernet.key` mit Dateirechten 0600. Sichere Datenbank **und** Schlüssel gemeinsam; ohne den Schlüssel können gespeicherte SNMPv3-Passwörter nach einer Wiederherstellung nicht entschlüsselt werden. Schütze das gesamte Datenbankverzeichnis vor unberechtigtem Zugriff.
 
 ### MikroTik RouterOS 7 konfigurieren
 
