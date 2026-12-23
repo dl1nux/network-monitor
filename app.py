@@ -178,14 +178,14 @@ def execute_and_record_check(conn, check):
     conn.execute("UPDATE checks SET last_status=?,last_message=?,last_checked=?,failures=?,incident_since=? WHERE id=?",
                  (status, message, checked_at, failures, incident, check["id"]))
     if status == "offline" and previous != "offline":
-        text = f"🚨 STÖRUNG\\nStandort: {check['site_name']}\\nGerät: {check['device_name']}\\nPrüfung: {check['name']}\\nStatus: {message}\\nSeit: {incident}"
+        text = f"🚨 STÖRUNG\nStandort: {check['site_name']}\nGerät: {check['device_name']}\nPrüfung: {check['name']}\nStatus: {message}\nSeit: {incident}"
         mid = telegram_send(text, [[{"text": "✓ Gesehen", "callback_data": f"ack:{check['id']}"},
                                     {"text": "Jetzt prüfen", "callback_data": f"check:{check['id']}"}]])
         conn.execute("UPDATE checks SET alert_message_id=? WHERE id=?", (mid, check["id"]))
         conn.execute("INSERT INTO events(check_id,device_name,check_name,state,message,created_at) VALUES(?,?,?,?,?,?)",
                      (check["id"], check["device_name"], check["name"], "offline", message, checked_at))
     elif ok and previous == "offline":
-        text = f"✅ ENTWARNUNG\\nStandort: {check['site_name']}\\nGerät: {check['device_name']}\\nPrüfung: {check['name']}\\nWieder erreichbar.\\nAusfall seit: {previous_incident or 'unbekannt'}"
+        text = f"✅ ENTWARNUNG\nStandort: {check['site_name']}\nGerät: {check['device_name']}\nPrüfung: {check['name']}\nWieder erreichbar.\nAusfall seit: {previous_incident or 'unbekannt'}"
         telegram_send(text)
         conn.execute("INSERT INTO events(check_id,device_name,check_name,state,message,created_at) VALUES(?,?,?,?,?,?)",
                      (check["id"], check["device_name"], check["name"], "online", message, checked_at))
@@ -434,13 +434,13 @@ def save_verified_host_key(host, port, expected_fingerprint):
     known_hosts.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(known_hosts.parent, 0o700)
     host_token = host if int(port) == 22 else f"[{host}]:{int(port)}"
-    entry = f"{host_token} {key.get_name()} {base64.b64encode(key.asbytes()).decode('ascii')}\\n"
+    entry = f"{host_token} {key.get_name()} {base64.b64encode(key.asbytes()).decode('ascii')}\n"
     known_hosts.touch(mode=0o600, exist_ok=True)
     os.chmod(known_hosts, 0o600)
     with known_hosts.open("a+", encoding="utf-8") as handle:
         handle.seek(0)
-        existing = {line.rstrip("\\n") for line in handle}
-        if entry.rstrip("\\n") not in existing:
+        existing = {line.rstrip("\n") for line in handle}
+        if entry.rstrip("\n") not in existing:
             handle.seek(0, os.SEEK_END)
             handle.write(entry)
 
@@ -529,7 +529,7 @@ def ssh_setup():
                 "touch /home/monitor/.ssh/authorized_keys\n"
                 "chmod 600 /home/monitor/.ssh/authorized_keys\n"
                 f"grep -qxF {shlex.quote(public_key)} /home/monitor/.ssh/authorized_keys || "
-                f"printf '%s\\n' {shlex.quote(public_key)} >> /home/monitor/.ssh/authorized_keys\n"
+                f"printf '%s\n' {shlex.quote(public_key)} >> /home/monitor/.ssh/authorized_keys\n"
                 "chown monitor:monitor /home/monitor/.ssh/authorized_keys\n"
                 "chmod 700 /home/monitor/.ssh\n"
             )
@@ -547,7 +547,7 @@ def ssh_setup():
                 "touch /home/monitor/.ssh/authorized_keys\n"
                 "chmod 600 /home/monitor/.ssh/authorized_keys\n"
                 f"grep -qxF {shlex.quote(public_key)} /home/monitor/.ssh/authorized_keys || "
-                f"printf '%s\\n' {shlex.quote(public_key)} >> /home/monitor/.ssh/authorized_keys\n"
+                f"printf '%s\n' {shlex.quote(public_key)} >> /home/monitor/.ssh/authorized_keys\n"
                 "chown monitor:monitor /home/monitor/.ssh/authorized_keys\n"
                 "chmod 700 /home/monitor/.ssh\n"
             )
