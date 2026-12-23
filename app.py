@@ -1504,7 +1504,10 @@ def events():
 
 @app.context_processor
 def inject_globals():
-    return {"current_user": session.get("username")}
+    return {
+        "current_user": session.get("username"),
+        "accent_color": setting("accent_color", "#3984d6"),
+    }
 
 
 @app.after_request
