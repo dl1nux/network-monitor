@@ -10,7 +10,7 @@
     <a class="button" href="{{ url_for('check_new') }}">Monitoring-Prüfung anlegen</a>
     <p><a href="{{ url_for('ssh_setup') }}">Weiteres Gerät einrichten</a></p>
   {% elif stage == 'confirm' %}
-    <p>Vergleiche diesen Fingerabdruck mit dem Fingerabdruck, den du direkt auf dem Zielgerät ermittelst. Nur fortfahren, wenn beide exakt übereinstimmen.</p>
+    <p>Vergleiche diesen Ed25519-Fingerabdruck direkt auf dem Zielgerät. Führe dort aus: <code>sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256</code>. Nur fortfahren, wenn der angezeigte SHA256-Fingerabdruck exakt übereinstimmt.</p>
     <label>Vom Zielgerät gemeldeter SSH-Fingerabdruck</label>
     <pre>{{ fingerprint }}</pre>
     <form method="post">
