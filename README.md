@@ -163,6 +163,31 @@ Wenn du die Inline-Schaltflächen in Alarmmeldungen verwenden möchtest, muss Ne
 
 Nur die hier eingetragenen Benutzer dürfen Bot-Aktionen über die Inline-Schaltflächen auslösen. Die Kanal-ID bleibt davon unabhängig.
 
+### Fehlerbehebung: Telegram meldet „Nicht autorisiert“
+
+Wenn du in Telegram auf **„Jetzt prüfen“** oder **„Gesehen“** klickst und der Bot mit **„Nicht autorisiert“** antwortet, ist meistens keine erlaubte persönliche Benutzer-ID hinterlegt oder es wurde versehentlich die Kanal-ID eingetragen.
+
+So behebst du das:
+
+1. Öffne Telegram auf deinem normalen PC oder Smartphone und starte [@userinfobot](https://t.me/userinfobot) mit **Start** bzw. `/start`.
+2. Lies dort deine persönliche numerische **Telegram User ID** ab. Sie besteht nur aus Ziffern. Ein Benutzername (z. B. `@meinname`) reicht nicht aus.
+3. Öffne Network Monitor im Browser und gehe zu **Einstellungen → Telegram**.
+4. Trage diese persönliche ID in das Feld **Erlaubte Telegram-Benutzer-IDs** ein und speichere die Einstellungen.
+5. Teste die Schaltflächen erneut mit einer neuen Alarmmeldung.
+
+**Wichtig – zwei unterschiedliche IDs:**
+
+- **Chat-/Kanal-ID:** Gehört in das Feld für die Telegram-Zielgruppe, an die Alarmmeldungen gesendet werden. Bei Kanälen ist sie häufig negativ und beginnt beispielsweise mit `-100`.
+- **Persönliche Benutzer-ID:** Gehört in das Feld für erlaubte Benutzer-IDs. Sie identifiziert die Person, die eine Inline-Schaltfläche betätigt.
+
+Wenn mehrere Personen die Schaltflächen verwenden dürfen, trage deren persönliche numerische IDs kommasepariert ein, zum Beispiel:
+
+```text
+123456789,987654321
+```
+
+Trage dort keine Kanal-ID und keinen Telegram-Benutzernamen ein. Nur freigegebene persönliche Benutzer-IDs dürfen die Aktionen auslösen.
+
 **Hinweise zu Betrieb und Sicherheit:**
 
 - Ein privater Kanal eignet sich für einseitige Alarm- und Entwarnungsmeldungen. Die Inline-Schaltflächen können eine Meldung bestätigen oder eine sofortige erneute Prüfung anfordern.
