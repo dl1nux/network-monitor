@@ -219,6 +219,98 @@ async def snmp_get_async(host, oid, username, auth_password, priv_password, auth
         engine.close_dispatcher()
 
 
+
+
+MIKROTIK_GAUGE_ROOT = "1.3.6.1.4.1.14988.1.1.3.100"
+MIKROTIK_GAUGE_VALUE_BASE = MIKROTIK_GAUGE_ROOT + ".1.3"
+MIKROTIK_GAUGE_UNITS = {1: ("°C", 1), 2: ("U/min", 1), 3: ("dV", 10), 4: ("dA", 10), 5: ("dW", 10), 6: ("Status", 1)}
+
+
+async def snmp_discover_mikrotik_async(host, username, auth_password, priv_password, auth_protocol):
+    from pysnmp.hlapi.v3arch.asyncio import (
+        SnmpEngine, UsmUserData, UdpTransportTarget, ContextData,
+        ObjectType, ObjectIdentity, bulk_cmd,
+        USM_AUTH_HMAC96_MD5, USM_AUTH_HMAC96_SHA, USM_AUTH_HMAC128_SHA224,
+        USM_AUTH_HMAC192_SHA256, USM_AUTH_HMAC256_SHA384, USM_AUTH_HMAC384_SHA512, USM_PRIV_CFB128_AES,
+    )
+    auth_protocols = {
+        "MD5": USM_AUTH_HMAC96_MD5, "SHA1": USM_AUTH_HMAC96_SHA,
+        "SHA224": USM_AUTH_HMAC128_SHA224, "SHA256": USM_AUTH_HMAC192_SHA256,
+        "SHA384": USM_AUTH_HMAC256_SHA384, "SHA512": USM_AUTH_HMAC384_SHA512,
+    }
+    if auth_protocol not in auth_protocols:
+        raise ValueError("Unbekanntes SNMPv3-Authentifizierungsverfahren.")
+    engine = SnmpEngine()
+    columns = {}
+    cursor = MIKROTIK_GAUGE_ROOT
+    try:
+        target = await UdpTransportTarget.create((host, 161), timeout=3, retries=1)
+        for _ in range(20):
+            error_indication, error_status, error_index, var_binds = await bulk_cmd(
+                engine,
+                UsmUserData(username, authKey=auth_password, privKey=priv_password,
+                            authProtocol=auth_protocols[auth_protocol], privProtocol=USM_PRIV_CFB128_AES),
+                target, ContextData(), 0, 25, ObjectType(ObjectIdentity(cursor)),
+            )
+            if error_indication:
+                raise RuntimeError(str(error_indication))
+            if error_status:
+                raise RuntimeError(f"{error_status.prettyPrint()} bei {error_index}")
+            if not var_binds:
+                break
+            advanced = False
+            for returned_oid, value in var_binds:
+                oid = str(returned_oid).lstrip(".")
+                if not oid.startswith(MIKROTIK_GAUGE_ROOT + "."):
+                    continue
+                suffix = oid[len(MIKROTIK_GAUGE_ROOT) + 1:].split(".")
+                if len(suffix) != 3 or suffix[0] != "1" or not suffix[1].isdigit() or not suffix[2].isdigit():
+                    continue
+                column, index = int(suffix[1]), int(suffix[2])
+                if column not in (1, 2, 3, 4):
+                    continue
+                if value.__class__.__name__ in ("NoSuchObject", "NoSuchInstance", "EndOfMibView"):
+                    continue
+                columns.setdefault(index, {})[column] = str(value.prettyPrint()).strip().strip('"')
+                cursor = oid
+                advanced = True
+            if not advanced:
+                break
+        sensors = []
+        for index, row in sorted(columns.items()):
+            name, raw_value, raw_unit = row.get(2), row.get(3), row.get(4)
+            if not name or raw_value is None or raw_unit is None:
+                continue
+            try:
+                unit_code = int(raw_unit)
+                divisor = MIKROTIK_GAUGE_UNITS[unit_code][1]
+                unit = MIKROTIK_GAUGE_UNITS[unit_code][0]
+                numeric = float(raw_value)
+                shown = numeric / divisor
+                if unit_code == 3: unit = "V"
+                elif unit_code == 4: unit = "A"
+                elif unit_code == 5: unit = "W"
+                current = f"{shown:g} {unit}"
+            except (ValueError, TypeError, KeyError):
+                unit_code, unit, current = 0, "Unbekannt", raw_value
+            sensors.append({"index": index, "name": name, "oid": f"{MIKROTIK_GAUGE_VALUE_BASE}.{index}",
+                            "raw_value": raw_value, "unit_code": unit_code, "unit": unit,
+                            "stored_unit": {1: "°C", 2: "U/min", 3: "dV", 4: "dA", 5: "dW", 6: "Status"}.get(unit_code, ""),
+                            "current": current})
+        if not sensors:
+            raise RuntimeError("Der Router hat keine vollständigen Sensorzeilen in mtxrGaugeTable geliefert. Prüfe RouterOS-Version und SNMP-Berechtigungen.")
+        return sensors
+    finally:
+        engine.close_dispatcher()
+
+
+def discover_mikrotik_sensors(device, profile):
+    return asyncio.run(snmp_discover_mikrotik_async(
+        device["address"], profile["username"], decrypt_snmp_secret(profile["auth_encrypted"]),
+        decrypt_snmp_secret(profile["priv_encrypted"]), profile["auth_protocol"] or "SHA1",
+    ))
+
+
 def run_snmp_check(check):
     try:
         oid = check["target"].strip().lstrip(".")
@@ -231,7 +323,11 @@ def run_snmp_check(check):
         ))
         try:
             number = float(value)
-            if check["snmp_unit"] == "V" and (
+            unit = check["snmp_unit"]
+            if unit in ("dV", "dA", "dW"):
+                number /= 10
+                unit = {"dV": "V", "dA": "A", "dW": "W"}[unit]
+            elif unit == "V" and (
                 oid == "1.3.6.1.4.1.14988.1.1.3.8.0"
                 or oid in {
                     "1.3.6.1.4.1.14988.1.1.3.100.1.3.7201",
@@ -240,12 +336,12 @@ def run_snmp_check(check):
                 }
             ):
                 number /= 10
-            elif check["snmp_unit"] == "°C" and oid == "1.3.6.1.4.1.14988.1.1.3.10.0":
+            elif unit == "°C" and oid == "1.3.6.1.4.1.14988.1.1.3.10.0":
                 number /= 10
             minimum = check["snmp_min_value"] if "snmp_min_value" in check.keys() else None
-            if minimum is not None and check["snmp_unit"] == "V" and number < minimum:
+            if minimum is not None and unit == "V" and number < minimum:
                 return False, f"SNMP: Spannung {number:g} V unter Grenzwert {minimum:g} V", None, None, None
-            display = f"{number:g} {check['snmp_unit']}".strip()
+            display = f"{number:g} {unit}".strip()
         except (ValueError, TypeError):
             display = value
         return True, f"SNMP: {display}", None, None, None
@@ -871,6 +967,47 @@ def device_edit(device_id):
     snmp_profile = db().execute("SELECT username,auth_protocol FROM snmp_device_credentials WHERE device_id=?", (device_id,)).fetchone()
     return render_template("device_form.html", sites=sites, device=device, editing=True, snmp_profile=snmp_profile)
 
+
+
+
+@app.route("/devices/<int:device_id>/snmp-discovery", methods=["GET", "POST"])
+@logged_in
+def device_snmp_discovery(device_id):
+    device = db().execute("SELECT * FROM devices WHERE id=?", (device_id,)).fetchone()
+    if device is None:
+        flash("Gerät nicht gefunden.", "error")
+        return redirect(url_for("index"))
+    profile = db().execute("SELECT * FROM snmp_device_credentials WHERE device_id=?", (device_id,)).fetchone()
+    if profile is None:
+        flash("Für dieses Gerät sind noch keine SNMPv3-Zugangsdaten hinterlegt. Bitte zuerst die Geräteeinstellungen bearbeiten.", "error")
+        return redirect(url_for("device_edit", device_id=device_id))
+    sensors = None
+    if request.method == "POST" and request.form.get("action") == "scan":
+        try:
+            sensors = discover_mikrotik_sensors(device, profile)
+            flash(f"{len(sensors)} MikroTik-Sensoren gefunden.", "success")
+        except Exception as exc:
+            flash(f"Sensorerkennung fehlgeschlagen: {str(exc)[:240]}", "error")
+    elif request.method == "POST" and request.form.get("action") == "create":
+        names = request.form.getlist("sensor_name")
+        oids = request.form.getlist("sensor_oid")
+        units = request.form.getlist("sensor_unit")
+        indexes = request.form.getlist("sensor_index")
+        created = 0
+        for name, oid, unit, index in zip(names, oids, units, indexes):
+            if not re.fullmatch(r"[0-9]+(?:\\.[0-9]+)+", oid) or not index.isdigit() or not oid.startswith(MIKROTIK_GAUGE_VALUE_BASE + "."):
+                continue
+            default_min = 20.0 if unit == "dV" else None
+            db().execute("""INSERT INTO checks(device_id,name,check_type,target,interval_seconds,failure_threshold,
+                snmp_username,snmp_auth_encrypted,snmp_priv_encrypted,snmp_unit,snmp_auth_protocol,snmp_min_value)
+                VALUES(?,?,'snmp',?,60,3,?,?,?,?,?,?)""",
+                (device_id, f"MikroTik: {name[:100]}", oid, profile["username"], profile["auth_encrypted"],
+                 profile["priv_encrypted"], unit, profile["auth_protocol"] or "SHA1", default_min))
+            created += 1
+        db().commit()
+        flash(f"{created} SNMP-Prüfungen angelegt.", "success" if created else "error")
+        return redirect(url_for("index"))
+    return render_template("snmp_discovery.html", device=device, sensors=sensors)
 
 @app.post("/devices/<int:device_id>/delete")
 @logged_in
