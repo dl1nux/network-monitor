@@ -1229,13 +1229,18 @@ def settings():
     if request.method == "POST":
         for key in ("telegram_token", "telegram_chat_id", "telegram_allowed_users"):
             set_setting(key, request.form.get(key, "").strip())
+        accent_color = request.form.get("accent_color", "#3984d6").strip().lower()
+        if not re.fullmatch(r"#[0-9a-f]{6}", accent_color):
+            flash("Ungültige Akzentfarbe. Bitte einen gültigen HEX-Farbwert wählen.", "error")
+            return redirect(url_for("settings"))
+        set_setting("accent_color", accent_color)
         flash("Einstellungen gespeichert.", "success")
         if request.form.get("test_message"):
             telegram_send("✅ Network Monitor: Testnachricht erfolgreich.")
             flash("Testnachricht wurde angefordert.", "success")
         return redirect(url_for("settings"))
     return render_template("settings.html", token=setting("telegram_token"), chat=setting("telegram_chat_id"),
-                           allowed=setting("telegram_allowed_users"))
+                           allowed=setting("telegram_allowed_users"), accent_color=setting("accent_color", "#3984d6"))
 
 
 def update_metadata(key, value):
