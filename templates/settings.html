@@ -1,1 +1,43 @@
-{% extends "base.html" %}{% block content %}<section class="panel narrow"><h1>Telegram-Einstellungen</h1><p>Bot-Token und private Channel-ID eintragen. Der Bot muss im privaten Kanal Administrator mit Nachrichtenrechten sein.</p><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Bot Token<input type="password" name="telegram_token" value="{{ token }}" autocomplete="off"></label><label>Channel ID<input name="telegram_chat_id" value="{{ chat }}" placeholder="-1001234567890"></label><label>Erlaubte Telegram User IDs (kommagetrennt)<input name="telegram_allowed_users" value="{{ allowed }}" placeholder="123456789"></label><button name="save" value="1">Speichern</button><button class="secondary" name="test_message" value="1">Testnachricht senden</button></form><p class="muted">Nur eingetragene User-IDs dürfen Inline-Aktionen auslösen. Die Anwendung führt keine Reparaturbefehle auf Zielsystemen aus.</p></section>{% endblock %}
+{% extends "base.html" %}{% block content %}
+<section class="panel narrow">
+  <h1>Einstellungen</h1>
+  <h2>Darstellung</h2>
+  <p>Wähle die Akzentfarbe für Standort- und Geräteboxen. Die Statusfarben für Online, Warnung und Offline bleiben unverändert.</p>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Akzentfarbe
+      <div class="accent-picker-row">
+        <input type="color" id="accent-color" name="accent_color" value="{{ accent_color }}" aria-label="Eigene Akzentfarbe">
+        <span class="muted">Farbwähler oder eine der Vorlagen verwenden:</span>
+      </div>
+    </label>
+    <div class="accent-swatches" aria-label="Vordefinierte Akzentfarben">
+      <button type="button" class="accent-swatch" data-color="#3984d6" style="--swatch:#3984d6" aria-label="Blau" title="Blau"></button>
+      <button type="button" class="accent-swatch" data-color="#dc4545" style="--swatch:#dc4545" aria-label="Rot" title="Rot"></button>
+      <button type="button" class="accent-swatch" data-color="#269b65" style="--swatch:#269b65" aria-label="Grün" title="Grün"></button>
+      <button type="button" class="accent-swatch" data-color="#a05bd1" style="--swatch:#a05bd1" aria-label="Violett" title="Violett"></button>
+      <button type="button" class="accent-swatch" data-color="#d58b25" style="--swatch:#d58b25" aria-label="Orange" title="Orange"></button>
+      <button type="button" class="accent-swatch" data-color="#159da5" style="--swatch:#159da5" aria-label="Türkis" title="Türkis"></button>
+      <button type="button" class="accent-swatch" data-color="#64748b" style="--swatch:#64748b" aria-label="Grau" title="Grau"></button>
+      <button type="button" class="accent-swatch" data-color="#db4f91" style="--swatch:#db4f91" aria-label="Pink" title="Pink"></button>
+    </div>
+    <button name="save" value="1">Einstellungen speichern</button>
+    <hr>
+    <h2>Telegram</h2>
+    <p>Bot-Token und private Channel-ID eintragen. Der Bot muss im privaten Kanal Administrator mit Nachrichtenrechten sein.</p>
+    <label>Bot Token<input type="password" name="telegram_token" value="{{ token }}" autocomplete="off"></label>
+    <label>Channel ID<input name="telegram_chat_id" value="{{ chat }}" placeholder="-1001234567890"></label>
+    <label>Erlaubte Telegram User IDs (kommagetrennt)<input name="telegram_allowed_users" value="{{ allowed }}" placeholder="123456789"></label>
+    <button name="save" value="1">Speichern</button>
+    <button class="secondary" name="test_message" value="1">Testnachricht senden</button>
+  </form>
+  <p class="muted">Nur eingetragene User-IDs dürfen Inline-Aktionen auslösen. Die Anwendung führt keine Reparaturbefehle auf Zielsystemen aus.</p>
+</section>
+<script>
+document.querySelectorAll(".accent-swatch").forEach((button) => {
+  button.addEventListener("click", () => {
+    document.getElementById("accent-color").value = button.dataset.color;
+  });
+});
+</script>
+{% endblock %}
