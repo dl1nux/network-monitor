@@ -26,6 +26,7 @@
             <option value="">Manuelle OID / anderer SNMP-Wert</option>
             <option value="jack-voltage">DC-Hohlbuchse (jack-voltage)</option>
             <option value="2pin-voltage">2-Pin-Eingang (2pin-voltage)</option>
+            <option value="poe-in-voltage">PoE-Eingang (poe-in-voltage)</option>
           </select>
         </label>
         <p class="muted">Die beiden Versorgungseingänge werden über ihre RouterOS-Health-OIDs ausgelesen. PoE-Eingang wird bewusst nicht angeboten.</p>
@@ -64,7 +65,8 @@
         function updateSensor() {
           const sensors = {
             "jack-voltage": "1.3.6.1.4.1.14988.1.1.3.100.1.3.7201",
-            "2pin-voltage": "1.3.6.1.4.1.14988.1.1.3.100.1.3.7202"
+            "2pin-voltage": "1.3.6.1.4.1.14988.1.1.3.100.1.3.7202",
+            "poe-in-voltage": "1.3.6.1.4.1.14988.1.1.3.100.1.3.7203"
           };
           if (sensor.value && sensors[sensor.value]) {
             target.value = sensors[sensor.value];
@@ -74,6 +76,7 @@
         }
         if (target.value === "1.3.6.1.4.1.14988.1.1.3.100.1.3.7201") sensor.value = "jack-voltage";
         if (target.value === "1.3.6.1.4.1.14988.1.1.3.100.1.3.7202") sensor.value = "2pin-voltage";
+        if (target.value === "1.3.6.1.4.1.14988.1.1.3.100.1.3.7203") sensor.value = "poe-in-voltage";
         sensor.addEventListener("change", updateSensor);
         function updateTargetVisibility() {
           const isPing = type.value === "ping";
