@@ -859,7 +859,7 @@ def check_new():
         priv_enc = encrypt_snmp_secret(snmp_priv) if snmp_priv else (profile["priv_encrypted"] if profile else "")
         passwords_ok = ((len(snmp_auth) >= 8 and len(snmp_priv) >= 8) if (snmp_auth or snmp_priv) else bool(profile))
         valid_snmp = (kind != "snmp" or (snmp_auth_protocol in ("MD5", "SHA1", "SHA224", "SHA256", "SHA384", "SHA512") and snmp_user and passwords_ok
-                      and re.fullmatch(r"[0-9]+(?:\\.[0-9]+)+", target.lstrip("."))))
+                      and re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", target.lstrip("."))))
         if kind not in ("ping", "systemd", "snmp") or not name or not valid_snmp or (kind in ("systemd", "snmp") and not target):
             flash("Bitte Prüftyp, Name, OID und SNMPv3-Zugangsdaten gültig ausfüllen. Passwörter müssen mindestens 8 Zeichen haben.", "error")
         else:
@@ -903,8 +903,8 @@ def check_edit(check_id):
         name = request.form.get("name", "").strip()
         target = request.form.get("target", "").strip()
         sensor = request.form.get("snmp_sensor", "").strip()
-        if kind == "snmp" and sensor in ("jack-voltage", "2pin-voltage"):
-            sensor_index = {"jack-voltage": "7201", "2pin-voltage": "7202"}[sensor]
+        if kind == "snmp" and sensor in ("jack-voltage", "2pin-voltage", "poe-in-voltage"):
+            sensor_index = {"jack-voltage": "7201", "2pin-voltage": "7202", "poe-in-voltage": "7203"}[sensor]
             target = f"1.3.6.1.4.1.14988.1.1.3.100.1.3.{sensor_index}"
             snmp_unit = "V"
             snmp_min_value = request.form.get("snmp_min_value", "").strip() or "20"
