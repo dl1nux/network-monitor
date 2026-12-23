@@ -933,13 +933,16 @@ def site_delete(site_id):
 
 
 def save_mikrotik_api_profile(device_id, form):
-    username = form.get('api_username', '').strip() or 'monitoring'
+    requested_username = form.get('api_username', '').strip()
     password = form.get('api_password', '')
+    old = db().execute('SELECT * FROM mikrotik_api_credentials WHERE device_id=?', (device_id,)).fetchone()
+    if not requested_username and not password and not old:
+        return None
+    username = requested_username or (old['username'] if old else 'monitoring')
     try:
         port = int(form.get('api_port', 8728))
         if not 1 <= port <= 65535: raise ValueError()
     except ValueError: return 'Ungültiger MikroTik-API-Port.'
-    old = db().execute('SELECT * FROM mikrotik_api_credentials WHERE device_id=?', (device_id,)).fetchone()
     encrypted = encrypt_snmp_secret(password) if password else (old['password_encrypted'] if old else encrypt_snmp_secret(''))
     db().execute('''INSERT INTO mikrotik_api_credentials(device_id,username,password_encrypted,port,use_tls) VALUES(?,?,?,?,?) ON CONFLICT(device_id) DO UPDATE SET username=excluded.username,password_encrypted=excluded.password_encrypted,port=excluded.port,use_tls=excluded.use_tls''', (device_id, username, encrypted, port, 1 if form.get('api_use_tls') else 0))
     return None
