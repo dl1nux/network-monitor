@@ -2,7 +2,7 @@
 
 Ein schlankes, selbst gehostetes Monitoring für Netzwerke und Linux-Dienste. Geeignet für Raspberry Pi, Linux-PCs mit x86-Prozessor und virtuelle Maschinen.
 
-> **Erste Version (MVP):** Weboberfläche auf Flask-Basis, Verwaltung von Standorten, Geräten und Prüfungen, ICMP-Ping, systemd-Prüfungen per SSH und SNMPv3, Telegram-Störungs- und Entwarnungsmeldungen, geschützte Administration sowie selektiver JSON-Import und -Export.
+> **Hinweis:** Das Tool wurde mit Unterstützung durch künstlicher Intelligenz erstellt und dient primär privaten Monitoring-Zwecken. Dennoch stelle ich es jedem frei es auszuprobieren, damit zu spielen, zu verwenden oder nach eigenen Bedürfnissen anzupassen.
 
 ## Funktionen
 
