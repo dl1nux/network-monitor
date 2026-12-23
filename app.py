@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import os
+import re
+import socket
 import secrets
 import shlex
 import sqlite3
@@ -13,6 +17,7 @@ from datetime import datetime, timezone
 from functools import wraps
 from pathlib import Path
 
+import paramiko
 import requests
 from dotenv import load_dotenv
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -352,6 +357,192 @@ def login():
 def logout():
     session.clear()
     return redirect(url_for("login"))
+
+
+
+def ssh_setup_fingerprint(host, port):
+    """Liest nur den SSH-Hostkey; es findet noch keine Anmeldung statt."""
+    sock = socket.create_connection((host, port), timeout=7)
+    transport = paramiko.Transport(sock)
+    try:
+        transport.start_client(timeout=7)
+        key = transport.get_remote_server_key()
+        digest = base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode("ascii").rstrip("=")
+        return key, "SHA256:" + digest
+    finally:
+        transport.close()
+
+
+def ssh_setup_transport(host, port, expected_fingerprint, username, password=None, pkey=None):
+    sock = socket.create_connection((host, port), timeout=7)
+    transport = paramiko.Transport(sock)
+    transport.banner_timeout = 7
+    transport.auth_timeout = 10
+    transport.set_keepalive(15)
+    try:
+        transport.start_client(timeout=7)
+        key = transport.get_remote_server_key()
+        digest = base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode("ascii").rstrip("=")
+        actual = "SHA256:" + digest
+        if not secrets.compare_digest(actual, expected_fingerprint):
+            raise ValueError("Der SSH-Fingerabdruck hat sich geändert. Bitte erneut prüfen.")
+        if password is not None:
+            transport.auth_password(username, password, fallback=False)
+        else:
+            transport.auth_publickey(username, pkey)
+        if not transport.is_authenticated():
+            raise ValueError("SSH-Anmeldung fehlgeschlagen.")
+        return transport
+    except Exception:
+        transport.close()
+        raise
+
+
+def ssh_setup_command(transport, command, password=None):
+    channel = transport.open_session(timeout=10)
+    channel.settimeout(15)
+    channel.exec_command(command)
+    if password is not None:
+        channel.sendall(password.encode("utf-8") + b"\n")
+        channel.shutdown_write()
+    stdout = bytearray()
+    stderr = bytearray()
+    while not channel.exit_status_ready():
+        if channel.recv_ready():
+            stdout.extend(channel.recv(4096))
+        if channel.recv_stderr_ready():
+            stderr.extend(channel.recv_stderr(4096))
+    while channel.recv_ready():
+        stdout.extend(channel.recv(4096))
+    while channel.recv_stderr_ready():
+        stderr.extend(channel.recv_stderr(4096))
+    status = channel.recv_exit_status()
+    channel.close()
+    return status, stdout.decode("utf-8", "replace").strip(), stderr.decode("utf-8", "replace").strip()
+
+
+def ensure_monitor_key():
+    ssh_dir = Path("/var/lib/network-monitor/.ssh")
+    ssh_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(ssh_dir, 0o700)
+    private_key = ssh_dir / "id_ed25519"
+    public_key = ssh_dir / "id_ed25519.pub"
+    if not private_key.exists():
+        result = subprocess.run(
+            ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(private_key)],
+            capture_output=True, text=True, timeout=15, check=False,
+        )
+        if result.returncode:
+            raise RuntimeError("Der Monitoring-SSH-Schlüssel konnte nicht erstellt werden.")
+        os.chmod(private_key, 0o600)
+        os.chmod(public_key, 0o644)
+    key_line = public_key.read_text(encoding="utf-8").strip()
+    if not key_line.startswith("ssh-ed25519 ") or "\n" in key_line:
+        raise RuntimeError("Der lokale SSH-Public-Key ist ungültig.")
+    return private_key, key_line
+
+
+@app.route("/ssh-setup", methods=["GET", "POST"])
+@logged_in
+def ssh_setup():
+    if request.method == "GET":
+        return render_template("ssh_setup.html")
+    stage = request.form.get("stage", "fingerprint")
+    host = request.form.get("host", "").strip()
+    admin_user = request.form.get("admin_user", "").strip()
+    try:
+        port = int(request.form.get("port", "22"))
+    except ValueError:
+        port = 0
+    if (not host or len(host) > 253 or not re.fullmatch(r"[A-Za-z0-9._:-]+", host)
+            or not admin_user or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]{0,31}", admin_user)
+            or not 1 <= port <= 65535):
+        flash("Bitte Host, Port und einen gültigen Admin-Benutzernamen prüfen.", "error")
+        return render_template("ssh_setup.html", host=host, admin_user=admin_user, port=port), 400
+
+    if stage == "fingerprint":
+        try:
+            _key, fingerprint = ssh_setup_fingerprint(host, port)
+            return render_template("ssh_setup.html", stage="confirm", host=host, admin_user=admin_user,
+                                   port=port, fingerprint=fingerprint)
+        except Exception:
+            app.logger.info("SSH-Fingerabdruck konnte nicht gelesen werden für %s:%s", host, port, exc_info=True)
+            flash("SSH-Verbindung oder Hostkey-Abfrage fehlgeschlagen. Host, Port und SSH-Dienst prüfen.", "error")
+            return render_template("ssh_setup.html", host=host, admin_user=admin_user, port=port), 400
+
+    if stage != "provision":
+        flash("Ungültiger Einrichtungsschritt.", "error")
+        return redirect(url_for("ssh_setup"))
+
+    fingerprint = request.form.get("fingerprint", "").strip()
+    password = request.form.get("admin_password", "")
+    if not fingerprint.startswith("SHA256:") or not password or len(password) > 1024 or "\n" in password or "\r" in password:
+        flash("Bitte Fingerabdruck bestätigen und das Admin-Passwort eingeben.", "error")
+        return render_template("ssh_setup.html", stage="confirm", host=host, admin_user=admin_user,
+                               port=port, fingerprint=fingerprint), 400
+
+    transport = None
+    try:
+        transport = ssh_setup_transport(host, port, fingerprint, admin_user, password=password)
+        code, out, err = ssh_setup_command(transport, "sudo -n true")
+        if code != 0:
+            # Passwort wird ausschließlich über stdin an sudo übergeben, niemals als Argument.
+            private_key, public_key = ensure_monitor_key()
+            script = (
+                "set -eu\n"
+                "id monitor >/dev/null 2>&1 || useradd --create-home --shell /bin/bash monitor\n"
+                "install -d -o monitor -g monitor -m 700 /home/monitor/.ssh\n"
+                "touch /home/monitor/.ssh/authorized_keys\n"
+                "chmod 600 /home/monitor/.ssh/authorized_keys\n"
+                f"grep -qxF {shlex.quote(public_key)} /home/monitor/.ssh/authorized_keys || "
+                f"printf '%s\\n' {shlex.quote(public_key)} >> /home/monitor/.ssh/authorized_keys\n"
+                "chown monitor:monitor /home/monitor/.ssh/authorized_keys\n"
+                "chmod 700 /home/monitor/.ssh\n"
+            )
+            sudo_command = "sudo -S -p '' sh -c " + shlex.quote(script)
+            code, out, err = ssh_setup_command(transport, sudo_command, password=password)
+            if code != 0:
+                raise RuntimeError("Einrichtung mit sudo fehlgeschlagen. Prüfe das Admin-Passwort und die sudo-Rechte.")
+        else:
+            # Auch wenn sudo ohne Passwort funktioniert, wird das Konto idempotent eingerichtet.
+            private_key, public_key = ensure_monitor_key()
+            script = (
+                "set -eu\n"
+                "id monitor >/dev/null 2>&1 || useradd --create-home --shell /bin/bash monitor\n"
+                "install -d -o monitor -g monitor -m 700 /home/monitor/.ssh\n"
+                "touch /home/monitor/.ssh/authorized_keys\n"
+                "chmod 600 /home/monitor/.ssh/authorized_keys\n"
+                f"grep -qxF {shlex.quote(public_key)} /home/monitor/.ssh/authorized_keys || "
+                f"printf '%s\\n' {shlex.quote(public_key)} >> /home/monitor/.ssh/authorized_keys\n"
+                "chown monitor:monitor /home/monitor/.ssh/authorized_keys\n"
+                "chmod 700 /home/monitor/.ssh\n"
+            )
+            code, out, err = ssh_setup_command(transport, "sudo sh -c " + shlex.quote(script))
+            if code != 0:
+                raise RuntimeError("Einrichtung mit sudo fehlgeschlagen. Prüfe die sudo-Rechte.")
+        transport.close()
+        transport = None
+
+        pkey = paramiko.Ed25519Key.from_private_key_file(str(private_key))
+        verify = ssh_setup_transport(host, port, fingerprint, "monitor", pkey=pkey)
+        try:
+            code, out, err = ssh_setup_command(verify, "systemctl show ssh.service --property=ActiveState --value")
+            if code != 0:
+                raise RuntimeError("Schlüsselanmeldung funktioniert, aber systemctl konnte ssh.service nicht abfragen.")
+            flash("SSH-Einrichtung erfolgreich: monitor-Anmeldung per Schlüssel funktioniert. Ergebnis: " + (out or "keine Statusausgabe"), "success")
+        finally:
+            verify.close()
+        return render_template("ssh_setup.html", success=True, host=host, admin_user=admin_user,
+                               port=port, fingerprint=fingerprint, ssh_user="monitor")
+    except Exception as exc:
+        app.logger.info("SSH-Einrichtung fehlgeschlagen für %s:%s (%s)", host, port, type(exc).__name__)
+        flash(str(exc) if isinstance(exc, (ValueError, RuntimeError)) else
+              "SSH-Einrichtung fehlgeschlagen. Zugang, Fingerabdruck und sudo-Rechte prüfen.", "error")
+        return render_template("ssh_setup.html", stage="confirm", host=host, admin_user=admin_user,
+                               port=port, fingerprint=fingerprint), 400
+    finally:
+        if transport is not None:
+            transport.close()
 
 
 @app.route("/sites/new", methods=["GET", "POST"])
