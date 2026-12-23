@@ -608,6 +608,13 @@ def index():
                            activities=activities)
 
 
+@app.get("/activity-fragment")
+@logged_in
+def activity_fragment():
+    activities = db().execute("SELECT * FROM activity_log ORDER BY id DESC LIMIT 25").fetchall()
+    return render_template("_activity_log.html", activities=activities)
+
+
 @app.route("/setup", methods=["GET", "POST"])
 def setup():
     if db().execute("SELECT COUNT(*) n FROM users").fetchone()["n"]:
