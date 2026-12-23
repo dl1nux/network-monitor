@@ -1021,7 +1021,8 @@ def device_edit(device_id):
                 flash("Gerät wurde aktualisiert.", "success")
                 return redirect(url_for("index"))
     snmp_profile = db().execute("SELECT username,auth_protocol FROM snmp_device_credentials WHERE device_id=?", (device_id,)).fetchone()
-    return render_template("device_form.html", sites=sites, device=device, editing=True, snmp_profile=snmp_profile)
+    api_profile = db().execute("SELECT username,port,use_tls FROM mikrotik_api_credentials WHERE device_id=?", (device_id,)).fetchone()
+    return render_template("device_form.html", sites=sites, device=device, editing=True, snmp_profile=snmp_profile, api_profile=api_profile)
 
 
 
@@ -1113,11 +1114,11 @@ def check_new():
             target = f"1.3.6.1.4.1.14988.1.1.3.100.1.3.{sensor_index}"
             snmp_unit = "V"
             snmp_threshold_operator = request.form.get("snmp_threshold_operator", "<").strip()
-            snmp_threshold_value = request.form.get("snmp_threshold_value", "").strip() or "20"
+            snmp_threshold_value = (request.form.get("rssi_threshold_value", "") if kind == "mikrotik_rssi" else request.form.get("snmp_threshold_value", "")).strip() or "20"
         else:
             snmp_unit = request.form.get("snmp_unit", "").strip()
-            snmp_threshold_operator = request.form.get("snmp_threshold_operator", "").strip()
-            snmp_threshold_value = request.form.get("snmp_threshold_value", "").strip()
+            snmp_threshold_operator = (request.form.get("rssi_threshold_operator", "") if kind == "mikrotik_rssi" else request.form.get("snmp_threshold_operator", "")).strip()
+            snmp_threshold_value = (request.form.get("rssi_threshold_value", "") if kind == "mikrotik_rssi" else request.form.get("snmp_threshold_value", "")).strip()
         device_id = request.form.get("device_id", type=int)
         profile = db().execute("SELECT * FROM snmp_device_credentials WHERE device_id=?", (device_id,)).fetchone() if device_id else None
         snmp_user = profile["username"] if profile else ""
@@ -1175,11 +1176,11 @@ def check_edit(check_id):
             target = f"1.3.6.1.4.1.14988.1.1.3.100.1.3.{sensor_index}"
             snmp_unit = "V"
             snmp_threshold_operator = request.form.get("snmp_threshold_operator", "<").strip()
-            snmp_threshold_value = request.form.get("snmp_threshold_value", "").strip() or "20"
+            snmp_threshold_value = (request.form.get("rssi_threshold_value", "") if kind == "mikrotik_rssi" else request.form.get("snmp_threshold_value", "")).strip() or "20"
         else:
             snmp_unit = request.form.get("snmp_unit", "").strip()
-            snmp_threshold_operator = request.form.get("snmp_threshold_operator", "").strip()
-            snmp_threshold_value = request.form.get("snmp_threshold_value", "").strip()
+            snmp_threshold_operator = (request.form.get("rssi_threshold_operator", "") if kind == "mikrotik_rssi" else request.form.get("snmp_threshold_operator", "")).strip()
+            snmp_threshold_value = (request.form.get("rssi_threshold_value", "") if kind == "mikrotik_rssi" else request.form.get("snmp_threshold_value", "")).strip()
         device_id = request.form.get("device_id", type=int)
         valid_device = db().execute("SELECT id FROM devices WHERE id=?", (device_id,)).fetchone() if device_id else None
         try:
