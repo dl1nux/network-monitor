@@ -285,7 +285,7 @@ async def snmp_discover_mikrotik_async(host, username, auth_password, priv_passw
                 unit_match = re.search(r"-?\d+", raw_unit)
                 if not unit_match:
                     raise ValueError("Unbekannter MIB-Einheitencode")
-                unit_code = int(unit_match.group(1))
+                unit_code = int(unit_match.group(0))
                 divisor = MIKROTIK_GAUGE_UNITS[unit_code][1]
                 unit = MIKROTIK_GAUGE_UNITS[unit_code][0]
                 numeric = float(raw_value)
