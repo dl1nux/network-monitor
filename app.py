@@ -820,15 +820,26 @@ def check_new():
     devices = db().execute("SELECT d.*,s.name site_name FROM devices d JOIN sites s ON s.id=d.site_id ORDER BY s.name,d.name").fetchall()
     if request.method == "POST":
         kind = request.form.get("check_type")
-        if kind not in ("ping", "systemd"):
-            flash("Ungültiger Prüftyp.", "error")
+        name = request.form.get("name", "").strip()
+        target = request.form.get("target", "").strip()
+        snmp_user = request.form.get("snmp_username", "").strip()
+        snmp_auth = request.form.get("snmp_auth_password", "")
+        snmp_priv = request.form.get("snmp_priv_password", "")
+        valid_snmp = (kind != "snmp" or (snmp_user and len(snmp_auth) >= 8 and len(snmp_priv) >= 8
+                      and re.fullmatch(r"[0-9]+(?:\\.[0-9]+)+", target.lstrip("."))))
+        if kind not in ("ping", "systemd", "snmp") or not name or not valid_snmp or (kind in ("systemd", "snmp") and not target):
+            flash("Bitte Prüftyp, Name, OID und SNMPv3-Zugangsdaten gültig ausfüllen. Passwörter müssen mindestens 8 Zeichen haben.", "error")
         else:
-            db().execute("""INSERT INTO checks(device_id,name,check_type,target,ssh_host,ssh_user,ssh_port,interval_seconds,failure_threshold)
-              VALUES(?,?,?,?,?,?,?,?,?)""",
-              (request.form["device_id"], request.form["name"].strip(), kind, request.form["target"].strip(),
+            db().execute("""INSERT INTO checks(device_id,name,check_type,target,ssh_host,ssh_user,ssh_port,interval_seconds,failure_threshold,
+                            snmp_username,snmp_auth_encrypted,snmp_priv_encrypted,snmp_unit)
+              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+              (request.form["device_id"], name, kind, target,
                request.form.get("ssh_host", "").strip(), request.form.get("ssh_user", "").strip(),
                int(request.form.get("ssh_port", 22)), max(10, int(request.form.get("interval_seconds", 60))),
-               max(1, int(request.form.get("failure_threshold", 3)))))
+               max(1, int(request.form.get("failure_threshold", 3))), snmp_user,
+               encrypt_snmp_secret(snmp_auth) if kind == "snmp" else "",
+               encrypt_snmp_secret(snmp_priv) if kind == "snmp" else "",
+               request.form.get("snmp_unit", "").strip() if kind == "snmp" else ""))
             db().commit()
             return redirect(url_for("index"))
     selected_device_id = request.args.get("device_id", type=int)
@@ -857,13 +868,23 @@ def check_edit(check_id):
             threshold = max(1, int(request.form.get("failure_threshold", 3)))
         except ValueError:
             ssh_port, interval, threshold = 0, 0, 0
-        if kind not in ("ping", "systemd") or not name or not valid_device or (kind == "systemd" and not target) or not (1 <= ssh_port <= 65535) or not interval or not threshold:
-            flash("Bitte alle erforderlichen Angaben gültig ausfüllen.", "error")
+        snmp_user = request.form.get("snmp_username", "").strip()
+        snmp_auth = request.form.get("snmp_auth_password", "")
+        snmp_priv = request.form.get("snmp_priv_password", "")
+        valid_snmp = (kind != "snmp" or (snmp_user and re.fullmatch(r"[0-9]+(?:\\.[0-9]+)+", target.lstrip("."))
+                      and (len(snmp_auth) >= 8 or check["snmp_auth_encrypted"])
+                      and (len(snmp_priv) >= 8 or check["snmp_priv_encrypted"])))
+        if kind not in ("ping", "systemd", "snmp") or not name or not valid_device or (kind in ("systemd", "snmp") and not target) or not (1 <= ssh_port <= 65535) or not interval or not threshold or not valid_snmp:
+            flash("Bitte alle erforderlichen Angaben gültig ausfüllen. SNMPv3-Passwörter müssen mindestens 8 Zeichen haben.", "error")
         else:
+            auth_enc = encrypt_snmp_secret(snmp_auth) if snmp_auth else check["snmp_auth_encrypted"]
+            priv_enc = encrypt_snmp_secret(snmp_priv) if snmp_priv else check["snmp_priv_encrypted"]
             db().execute("""UPDATE checks SET device_id=?,name=?,check_type=?,target=?,ssh_host=?,ssh_user=?,ssh_port=?,
-                         interval_seconds=?,failure_threshold=? WHERE id=?""",
+                         interval_seconds=?,failure_threshold=?,snmp_username=?,snmp_auth_encrypted=?,snmp_priv_encrypted=?,snmp_unit=? WHERE id=?""",
                          (device_id, name, kind, target, request.form.get("ssh_host", "").strip(),
-                          request.form.get("ssh_user", "").strip(), ssh_port, interval, threshold, check_id))
+                          request.form.get("ssh_user", "").strip(), ssh_port, interval, threshold,
+                          snmp_user if kind == "snmp" else "", auth_enc if kind == "snmp" else "",
+                          priv_enc if kind == "snmp" else "", request.form.get("snmp_unit", "").strip() if kind == "snmp" else "", check_id))
             db().commit()
             flash("Prüfung wurde aktualisiert.", "success")
             return redirect(url_for("index"))
