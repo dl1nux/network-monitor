@@ -886,7 +886,8 @@ def check_new():
     selected_device_id = request.args.get("device_id", type=int)
     if selected_device_id not in {device["id"] for device in devices}:
         selected_device_id = devices[0]["id"] if devices else None
-    return render_template("check_form.html", devices=devices, selected_device_id=selected_device_id)
+    profile = db().execute("SELECT username,auth_protocol FROM snmp_device_credentials WHERE device_id=?", (selected_device_id,)).fetchone() if selected_device_id else None
+    return render_template("check_form.html", devices=devices, selected_device_id=selected_device_id, snmp_profile=profile)
 
 
 @app.route("/checks/<int:check_id>/edit", methods=["GET", "POST"])
