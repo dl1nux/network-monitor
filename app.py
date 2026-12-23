@@ -1227,6 +1227,17 @@ def check_toggle(check_id):
 @logged_in
 def settings():
     if request.method == "POST":
+        if request.form.get("reset_colors"):
+            defaults = {
+                "accent_color": "#3984d6",
+                "ui_color": "#3984d6",
+                "background_color": "#0b1220",
+                "box_background_color": "#172438",
+            }
+            for key, value in defaults.items():
+                set_setting(key, value)
+            flash("Alle Farbeinstellungen wurden auf die Standardwerte zurückgesetzt.", "success")
+            return redirect(url_for("settings"))
         for key in ("telegram_token", "telegram_chat_id", "telegram_allowed_users"):
             set_setting(key, request.form.get(key, "").strip())
         accent_color = request.form.get("accent_color", "#3984d6").strip().lower()
