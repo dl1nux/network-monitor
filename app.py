@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -475,6 +476,16 @@ def ssh_setup():
     if stage != "provision":
         flash("Ungültiger Einrichtungsschritt.", "error")
         return redirect(url_for("ssh_setup"))
+
+    # Admin credentials must never be submitted over plain HTTP from a remote client.
+    try:
+        loopback_client = ipaddress.ip_address(request.remote_addr or "").is_loopback
+    except ValueError:
+        loopback_client = False
+    if not request.is_secure and not loopback_client and not app.config["SESSION_COOKIE_SECURE"]:
+        flash("Aus Sicherheitsgründen ist die Passworteingabe nur über HTTPS oder einen lokalen SSH-Tunnel erlaubt.", "error")
+        return render_template("ssh_setup.html", stage="confirm", host=host, admin_user=admin_user,
+                               port=port, fingerprint=request.form.get("fingerprint", "")), 400
 
     fingerprint = request.form.get("fingerprint", "").strip()
     password = request.form.get("admin_password", "")
