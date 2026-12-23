@@ -437,10 +437,12 @@ def save_verified_host_key(host, port, expected_fingerprint):
     entry = f"{host_token} {key.get_name()} {base64.b64encode(key.asbytes()).decode('ascii')}\\n"
     known_hosts.touch(mode=0o600, exist_ok=True)
     os.chmod(known_hosts, 0o600)
-    with known_hosts.open("a", encoding="utf-8") as handle:
-        # Mehrfacheinträge vermeiden; SSH kann mehrere gültige Schlüssel je Host verwalten.
-        existing = handle.read() if False else ""
-        handle.write(entry)
+    with known_hosts.open("a+", encoding="utf-8") as handle:
+        handle.seek(0)
+        existing = {line.rstrip("\\n") for line in handle}
+        if entry.rstrip("\\n") not in existing:
+            handle.seek(0, os.SEEK_END)
+            handle.write(entry)
 
 
 def ensure_monitor_key():
