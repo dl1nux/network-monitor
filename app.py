@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import asyncio
 import hashlib
 import ipaddress
 import json
@@ -19,6 +20,7 @@ from functools import wraps
 from pathlib import Path
 
 import paramiko
+from cryptography.fernet import Fernet
 import requests
 from dotenv import load_dotenv
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -80,14 +82,38 @@ def init_db():
     CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sites(id INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY, site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE, name TEXT NOT NULL, address TEXT NOT NULL, device_type TEXT NOT NULL DEFAULT 'other', notes TEXT DEFAULT '');
-    CREATE TABLE IF NOT EXISTS checks(id INTEGER PRIMARY KEY, device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE, name TEXT NOT NULL, check_type TEXT NOT NULL CHECK(check_type IN ('ping','systemd')), target TEXT NOT NULL, ssh_host TEXT DEFAULT '', ssh_user TEXT DEFAULT '', ssh_port INTEGER DEFAULT 22, interval_seconds INTEGER NOT NULL DEFAULT 60, failure_threshold INTEGER NOT NULL DEFAULT 3, enabled INTEGER NOT NULL DEFAULT 1, last_status TEXT DEFAULT 'unknown', last_message TEXT DEFAULT '', last_checked TEXT DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, incident_since TEXT DEFAULT '', alert_message_id INTEGER DEFAULT NULL);
+    CREATE TABLE IF NOT EXISTS checks(id INTEGER PRIMARY KEY, device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE, name TEXT NOT NULL, check_type TEXT NOT NULL CHECK(check_type IN ('ping','systemd','snmp')), target TEXT NOT NULL, ssh_host TEXT DEFAULT '', ssh_user TEXT DEFAULT '', ssh_port INTEGER DEFAULT 22, interval_seconds INTEGER NOT NULL DEFAULT 60, failure_threshold INTEGER NOT NULL DEFAULT 3, enabled INTEGER NOT NULL DEFAULT 1, last_status TEXT DEFAULT 'unknown', last_message TEXT DEFAULT '', last_checked TEXT DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, incident_since TEXT DEFAULT '', alert_message_id INTEGER DEFAULT NULL, ping_avg_ms REAL, ping_max_ms REAL, ping_count INTEGER, snmp_username TEXT DEFAULT '', snmp_auth_encrypted TEXT DEFAULT '', snmp_priv_encrypted TEXT DEFAULT '', snmp_unit TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, check_id INTEGER, device_name TEXT NOT NULL, check_name TEXT NOT NULL, state TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS activity_log(id INTEGER PRIMARY KEY, check_id INTEGER, check_type TEXT NOT NULL, site_name TEXT NOT NULL, device_name TEXT NOT NULL, check_name TEXT NOT NULL, state TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL);
     """)
     columns = {row[1] for row in conn.execute("PRAGMA table_info(checks)")}
-    for name, sql_type in (("ping_avg_ms", "REAL"), ("ping_max_ms", "REAL"), ("ping_count", "INTEGER")):
+    for name, sql_type in (("ping_avg_ms", "REAL"), ("ping_max_ms", "REAL"), ("ping_count", "INTEGER"),
+                           ("snmp_username", "TEXT DEFAULT ''"), ("snmp_auth_encrypted", "TEXT DEFAULT ''"),
+                           ("snmp_priv_encrypted", "TEXT DEFAULT ''"), ("snmp_unit", "TEXT DEFAULT ''")):
         if name not in columns:
             conn.execute(f"ALTER TABLE checks ADD COLUMN {name} {sql_type}")
+    # Alte SQLite-Tabellen hatten einen CHECK-Constraint nur für ping/systemd.
+    # Tabelle kontrolliert migrieren, damit bestehende Prüfungen erhalten bleiben.
+    schema = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='checks'").fetchone()[0]
+    if "('ping','systemd')" in schema or "('ping', 'systemd')" in schema:
+        conn.execute("PRAGMA foreign_keys=OFF")
+        conn.execute("""CREATE TABLE checks_new(
+            id INTEGER PRIMARY KEY, device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+            name TEXT NOT NULL, check_type TEXT NOT NULL CHECK(check_type IN ('ping','systemd','snmp')),
+            target TEXT NOT NULL, ssh_host TEXT DEFAULT '', ssh_user TEXT DEFAULT '', ssh_port INTEGER DEFAULT 22,
+            interval_seconds INTEGER NOT NULL DEFAULT 60, failure_threshold INTEGER NOT NULL DEFAULT 3,
+            enabled INTEGER NOT NULL DEFAULT 1, last_status TEXT DEFAULT 'unknown', last_message TEXT DEFAULT '',
+            last_checked TEXT DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, incident_since TEXT DEFAULT '',
+            alert_message_id INTEGER DEFAULT NULL, ping_avg_ms REAL, ping_max_ms REAL, ping_count INTEGER,
+            snmp_username TEXT DEFAULT '', snmp_auth_encrypted TEXT DEFAULT '', snmp_priv_encrypted TEXT DEFAULT '',
+            snmp_unit TEXT DEFAULT '')""")
+        conn.execute("""INSERT INTO checks_new SELECT id,device_id,name,check_type,target,ssh_host,ssh_user,ssh_port,
+            interval_seconds,failure_threshold,enabled,last_status,last_message,last_checked,failures,incident_since,
+            alert_message_id,ping_avg_ms,ping_max_ms,ping_count,snmp_username,snmp_auth_encrypted,snmp_priv_encrypted,snmp_unit
+            FROM checks""")
+        conn.execute("DROP TABLE checks")
+        conn.execute("ALTER TABLE checks_new RENAME TO checks")
+        conn.execute("PRAGMA foreign_keys=ON")
     conn.commit()
     conn.close()
 
@@ -127,7 +153,84 @@ def telegram_send(text, buttons=None):
         return None
 
 
+def snmp_fernet():
+    key_path = Path(DB_PATH).parent / ".snmp-fernet.key"
+    key_path.parent.mkdir(parents=True, exist_ok=True)
+    if not key_path.exists():
+        key_path.write_bytes(Fernet.generate_key())
+        os.chmod(key_path, 0o600)
+    else:
+        os.chmod(key_path, 0o600)
+    return Fernet(key_path.read_bytes())
+
+
+def encrypt_snmp_secret(value):
+    return snmp_fernet().encrypt(value.encode("utf-8")).decode("ascii")
+
+
+def decrypt_snmp_secret(value):
+    if not value:
+        raise ValueError("SNMPv3-Zugangsdaten fehlen. Bitte Prüfung bearbeiten und Zugangsdaten neu speichern.")
+    return snmp_fernet().decrypt(value.encode("ascii")).decode("utf-8")
+
+
+async def snmp_get_async(host, oid, username, auth_password, priv_password):
+    from pysnmp.hlapi.v3arch.asyncio import (
+        SnmpEngine, UsmUserData, UdpTransportTarget, ContextData,
+        ObjectType, ObjectIdentity, get_cmd,
+        USM_AUTH_HMAC192_SHA256, USM_PRIV_CFB128_AES,
+    )
+    engine = SnmpEngine()
+    try:
+        error_indication, error_status, error_index, var_binds = await get_cmd(
+            engine,
+            UsmUserData(username, authKey=auth_password, privKey=priv_password,
+                        authProtocol=USM_AUTH_HMAC192_SHA256, privProtocol=USM_PRIV_CFB128_AES),
+            await UdpTransportTarget.create((host, 161), timeout=3, retries=1),
+            ContextData(),
+            ObjectType(ObjectIdentity(oid)),
+        )
+        if error_indication:
+            raise RuntimeError(str(error_indication))
+        if error_status:
+            raise RuntimeError(f"{error_status.prettyPrint()} bei {error_index}")
+        if not var_binds:
+            raise RuntimeError("SNMP-Agent lieferte keinen Wert.")
+        returned_oid, value = var_binds[0]
+        if value is None or value.__class__.__name__ in ("NoSuchObject", "NoSuchInstance", "EndOfMibView"):
+            raise RuntimeError("OID ist auf diesem Gerät nicht verfügbar.")
+        return str(value.prettyPrint())
+    finally:
+        engine.close_dispatcher()
+
+
+def run_snmp_check(check):
+    try:
+        oid = check["target"].strip().lstrip(".")
+        if not re.fullmatch(r"[0-9]+(?:\\.[0-9]+)+", oid):
+            raise ValueError("Ungültige numerische SNMP-OID.")
+        value = asyncio.run(snmp_get_async(
+            check["device_address"], oid, check["snmp_username"],
+            decrypt_snmp_secret(check["snmp_auth_encrypted"]),
+            decrypt_snmp_secret(check["snmp_priv_encrypted"]),
+        ))
+        try:
+            number = float(value)
+            if check["snmp_unit"] == "V" and oid == "1.3.6.1.4.1.14988.1.1.3.8.0":
+                number /= 10
+            elif check["snmp_unit"] == "°C" and oid == "1.3.6.1.4.1.14988.1.1.3.10.0":
+                number /= 10
+            display = f"{number:g} {check['snmp_unit']}".strip()
+        except (ValueError, TypeError):
+            display = value
+        return True, f"SNMP: {display} (OID {oid})", None, None, None
+    except Exception as exc:
+        return False, f"SNMP: {str(exc)[:240]}", None, None, None
+
+
 def run_check(check):
+    if check["check_type"] == "snmp":
+        return run_snmp_check(check)
     if check["check_type"] == "ping":
         # Ping-Prüfungen verwenden immer die am Gerät hinterlegte Adresse.
         # Vier Echo-Requests pro Messvorgang; Auswertung aus der ping-Zusammenfassung.
