@@ -82,6 +82,7 @@ def init_db():
     CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY, site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE, name TEXT NOT NULL, address TEXT NOT NULL, device_type TEXT NOT NULL DEFAULT 'other', notes TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS checks(id INTEGER PRIMARY KEY, device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE, name TEXT NOT NULL, check_type TEXT NOT NULL CHECK(check_type IN ('ping','systemd')), target TEXT NOT NULL, ssh_host TEXT DEFAULT '', ssh_user TEXT DEFAULT '', ssh_port INTEGER DEFAULT 22, interval_seconds INTEGER NOT NULL DEFAULT 60, failure_threshold INTEGER NOT NULL DEFAULT 3, enabled INTEGER NOT NULL DEFAULT 1, last_status TEXT DEFAULT 'unknown', last_message TEXT DEFAULT '', last_checked TEXT DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, incident_since TEXT DEFAULT '', alert_message_id INTEGER DEFAULT NULL);
     CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, check_id INTEGER, device_name TEXT NOT NULL, check_name TEXT NOT NULL, state TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS activity_log(id INTEGER PRIMARY KEY, check_id INTEGER, check_type TEXT NOT NULL, site_name TEXT NOT NULL, device_name TEXT NOT NULL, check_name TEXT NOT NULL, state TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL);
     """)
     columns = {row[1] for row in conn.execute("PRAGMA table_info(checks)")}
     for name, sql_type in (("ping_avg_ms", "REAL"), ("ping_max_ms", "REAL"), ("ping_count", "INTEGER")):
@@ -195,6 +196,11 @@ def execute_and_record_check(conn, check):
     conn.execute("""UPDATE checks SET last_status=?,last_message=?,last_checked=?,failures=?,incident_since=?,
                  ping_avg_ms=?,ping_max_ms=?,ping_count=? WHERE id=?""",
                  (status, message, checked_at, failures, incident, ping_avg_ms, ping_max_ms, ping_count, check["id"]))
+    conn.execute("""INSERT INTO activity_log(check_id,check_type,site_name,device_name,check_name,state,message,created_at)
+                    VALUES(?,?,?,?,?,?,?,?)""",
+                 (check["id"], check["check_type"], check["site_name"], check["device_name"],
+                  check["name"], status, message, checked_at))
+    conn.execute("DELETE FROM activity_log WHERE id NOT IN (SELECT id FROM activity_log ORDER BY id DESC LIMIT 500)")
     if status == "offline" and previous != "offline":
         text = "\n".join(["🚨 STÖRUNG", f"Standort: {check['site_name']}", f"Gerät: {check['device_name']}", f"Prüfung: {check['name']}", f"Status: {message}", f"Seit: {incident}"])
         mid = telegram_send(text, [[{"text": "✓ Gesehen", "callback_data": f"ack:{check['id']}"},
@@ -317,8 +323,10 @@ def index():
             counts[r["last_status"] if r["last_status"] in counts else "unknown"] += 1
     site_device_counts = {r["id"]: r["n"] for r in db().execute("SELECT site_id id, COUNT(*) n FROM devices GROUP BY site_id")}
     device_check_counts = {r["id"]: r["n"] for r in db().execute("SELECT device_id id, COUNT(*) n FROM checks GROUP BY device_id")}
+    activities = db().execute("SELECT * FROM activity_log ORDER BY id DESC LIMIT 25").fetchall()
     return render_template("index.html", rows=rows, counts=counts,
-                           site_device_counts=site_device_counts, device_check_counts=device_check_counts)
+                           site_device_counts=site_device_counts, device_check_counts=device_check_counts,
+                           activities=activities)
 
 
 @app.route("/setup", methods=["GET", "POST"])
