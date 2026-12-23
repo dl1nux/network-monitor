@@ -231,17 +231,24 @@ def run_snmp_check(check):
         ))
         try:
             number = float(value)
-            if check["snmp_unit"] == "V" and oid == "1.3.6.1.4.1.14988.1.1.3.8.0":
+            if check["snmp_unit"] == "V" and (
+                oid == "1.3.6.1.4.1.14988.1.1.3.8.0"
+                or oid in {
+                    "1.3.6.1.4.1.14988.1.1.3.100.1.3.7201",
+                    "1.3.6.1.4.1.14988.1.1.3.100.1.3.7202",
+                    "1.3.6.1.4.1.14988.1.1.3.100.1.3.7203",
+                }
+            ):
                 number /= 10
             elif check["snmp_unit"] == "°C" and oid == "1.3.6.1.4.1.14988.1.1.3.10.0":
                 number /= 10
             minimum = check["snmp_min_value"] if "snmp_min_value" in check.keys() else None
             if minimum is not None and check["snmp_unit"] == "V" and number < minimum:
-                return False, f"SNMP: Spannung {number:g} V unter Grenzwert {minimum:g} V (OID {oid})", None, None, None
+                return False, f"SNMP: Spannung {number:g} V unter Grenzwert {minimum:g} V", None, None, None
             display = f"{number:g} {check['snmp_unit']}".strip()
         except (ValueError, TypeError):
             display = value
-        return True, f"SNMP: {display} (OID {oid})", None, None, None
+        return True, f"SNMP: {display}", None, None, None
     except Exception as exc:
         return False, f"SNMP: {str(exc)[:240]}", None, None, None
 
