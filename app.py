@@ -1244,13 +1244,18 @@ def settings():
             flash("Ungültige Hintergrundfarbe. Bitte einen gültigen HEX-Farbwert wählen.", "error")
             return redirect(url_for("settings"))
         set_setting("background_color", background_color)
+        box_background_color = request.form.get("box_background_color", "#172438").strip().lower()
+        if not re.fullmatch(r"#[0-9a-f]{6}", box_background_color):
+            flash("Ungültige Boxenhintergrundfarbe. Bitte einen gültigen HEX-Farbwert wählen.", "error")
+            return redirect(url_for("settings"))
+        set_setting("box_background_color", box_background_color)
         flash("Einstellungen gespeichert.", "success")
         if request.form.get("test_message"):
             telegram_send("✅ Network Monitor: Testnachricht erfolgreich.")
             flash("Testnachricht wurde angefordert.", "success")
         return redirect(url_for("settings"))
     return render_template("settings.html", token=setting("telegram_token"), chat=setting("telegram_chat_id"),
-                           allowed=setting("telegram_allowed_users"), accent_color=setting("accent_color", "#3984d6"), ui_color=setting("ui_color", "#3984d6"), background_color=setting("background_color", "#0b1220"))
+                           allowed=setting("telegram_allowed_users"), accent_color=setting("accent_color", "#3984d6"), ui_color=setting("ui_color", "#3984d6"), background_color=setting("background_color", "#0b1220"), box_background_color=setting("box_background_color", "#172438"))
 
 
 def update_metadata(key, value):
@@ -1519,6 +1524,7 @@ def inject_globals():
         "accent_color": setting("accent_color", "#3984d6"),
         "ui_color": setting("ui_color", "#3984d6"),
         "background_color": setting("background_color", "#0b1220"),
+        "box_background_color": setting("box_background_color", "#172438"),
     }
 
 
