@@ -89,7 +89,7 @@ def init_db():
     columns = {row[1] for row in conn.execute("PRAGMA table_info(checks)")}
     for name, sql_type in (("ping_avg_ms", "REAL"), ("ping_max_ms", "REAL"), ("ping_count", "INTEGER"),
                            ("snmp_username", "TEXT DEFAULT ''"), ("snmp_auth_encrypted", "TEXT DEFAULT ''"),
-                           ("snmp_priv_encrypted", "TEXT DEFAULT ''"), ("snmp_unit", "TEXT DEFAULT ''")):
+                           ("snmp_priv_encrypted", "TEXT DEFAULT ''"), ("snmp_unit", "TEXT DEFAULT ''"), ("snmp_auth_protocol", "TEXT DEFAULT 'SHA1'")):
         if name not in columns:
             conn.execute(f"ALTER TABLE checks ADD COLUMN {name} {sql_type}")
     # Alte SQLite-Tabellen hatten einen CHECK-Constraint nur für ping/systemd.
@@ -106,10 +106,10 @@ def init_db():
             last_checked TEXT DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, incident_since TEXT DEFAULT '',
             alert_message_id INTEGER DEFAULT NULL, ping_avg_ms REAL, ping_max_ms REAL, ping_count INTEGER,
             snmp_username TEXT DEFAULT '', snmp_auth_encrypted TEXT DEFAULT '', snmp_priv_encrypted TEXT DEFAULT '',
-            snmp_unit TEXT DEFAULT '')""")
+            snmp_unit TEXT DEFAULT '', snmp_auth_protocol TEXT DEFAULT 'SHA1')""")
         conn.execute("""INSERT INTO checks_new SELECT id,device_id,name,check_type,target,ssh_host,ssh_user,ssh_port,
             interval_seconds,failure_threshold,enabled,last_status,last_message,last_checked,failures,incident_since,
-            alert_message_id,ping_avg_ms,ping_max_ms,ping_count,snmp_username,snmp_auth_encrypted,snmp_priv_encrypted,snmp_unit
+            alert_message_id,ping_avg_ms,ping_max_ms,ping_count,snmp_username,snmp_auth_encrypted,snmp_priv_encrypted,snmp_unit,snmp_auth_protocol
             FROM checks""")
         conn.execute("DROP TABLE checks")
         conn.execute("ALTER TABLE checks_new RENAME TO checks")
@@ -174,18 +174,29 @@ def decrypt_snmp_secret(value):
     return snmp_fernet().decrypt(value.encode("ascii")).decode("utf-8")
 
 
-async def snmp_get_async(host, oid, username, auth_password, priv_password):
+async def snmp_get_async(host, oid, username, auth_password, priv_password, auth_protocol):
     from pysnmp.hlapi.v3arch.asyncio import (
         SnmpEngine, UsmUserData, UdpTransportTarget, ContextData,
         ObjectType, ObjectIdentity, get_cmd,
-        USM_AUTH_HMAC96_SHA, USM_PRIV_CFB128_AES,
+        USM_AUTH_HMAC96_MD5, USM_AUTH_HMAC96_SHA, USM_AUTH_HMAC128_SHA224,
+        USM_AUTH_HMAC192_SHA256, USM_AUTH_HMAC256_SHA384, USM_AUTH_HMAC384_SHA512, USM_PRIV_CFB128_AES,
     )
+    auth_protocols = {
+        "MD5": USM_AUTH_HMAC96_MD5,
+        "SHA1": USM_AUTH_HMAC96_SHA,
+        "SHA224": USM_AUTH_HMAC128_SHA224,
+        "SHA256": USM_AUTH_HMAC192_SHA256,
+        "SHA384": USM_AUTH_HMAC256_SHA384,
+        "SHA512": USM_AUTH_HMAC384_SHA512,
+    }
+    if auth_protocol not in auth_protocols:
+        raise ValueError("Unbekanntes SNMPv3-Authentifizierungsverfahren.")
     engine = SnmpEngine()
     try:
         error_indication, error_status, error_index, var_binds = await get_cmd(
             engine,
             UsmUserData(username, authKey=auth_password, privKey=priv_password,
-                        authProtocol=USM_AUTH_HMAC96_SHA, privProtocol=USM_PRIV_CFB128_AES),
+                        authProtocol=auth_protocols[auth_protocol], privProtocol=USM_PRIV_CFB128_AES),
             await UdpTransportTarget.create((host, 161), timeout=3, retries=1),
             ContextData(),
             ObjectType(ObjectIdentity(oid)),
@@ -212,7 +223,7 @@ def run_snmp_check(check):
         value = asyncio.run(snmp_get_async(
             check["device_address"], oid, check["snmp_username"],
             decrypt_snmp_secret(check["snmp_auth_encrypted"]),
-            decrypt_snmp_secret(check["snmp_priv_encrypted"]),
+            decrypt_snmp_secret(check["snmp_priv_encrypted"]), check["snmp_auth_protocol"] or "SHA1",
         ))
         try:
             number = float(value)
@@ -825,21 +836,22 @@ def check_new():
         snmp_user = request.form.get("snmp_username", "").strip()
         snmp_auth = request.form.get("snmp_auth_password", "")
         snmp_priv = request.form.get("snmp_priv_password", "")
-        valid_snmp = (kind != "snmp" or (snmp_user and len(snmp_auth) >= 8 and len(snmp_priv) >= 8
+        snmp_auth_protocol = request.form.get("snmp_auth_protocol", "SHA1")
+        valid_snmp = (kind != "snmp" or (snmp_auth_protocol in ("MD5", "SHA1", "SHA224", "SHA256", "SHA384", "SHA512") and snmp_user and len(snmp_auth) >= 8 and len(snmp_priv) >= 8
                       and re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", target.lstrip("."))))
         if kind not in ("ping", "systemd", "snmp") or not name or not valid_snmp or (kind in ("systemd", "snmp") and not target):
             flash("Bitte Prüftyp, Name, OID und SNMPv3-Zugangsdaten gültig ausfüllen. Passwörter müssen mindestens 8 Zeichen haben.", "error")
         else:
             db().execute("""INSERT INTO checks(device_id,name,check_type,target,ssh_host,ssh_user,ssh_port,interval_seconds,failure_threshold,
-                            snmp_username,snmp_auth_encrypted,snmp_priv_encrypted,snmp_unit)
-              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                            snmp_username,snmp_auth_encrypted,snmp_priv_encrypted,snmp_unit,snmp_auth_protocol)
+              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
               (request.form["device_id"], name, kind, target,
                request.form.get("ssh_host", "").strip(), request.form.get("ssh_user", "").strip(),
                int(request.form.get("ssh_port", 22)), max(10, int(request.form.get("interval_seconds", 60))),
                max(1, int(request.form.get("failure_threshold", 3))), snmp_user,
                encrypt_snmp_secret(snmp_auth) if kind == "snmp" else "",
                encrypt_snmp_secret(snmp_priv) if kind == "snmp" else "",
-               request.form.get("snmp_unit", "").strip() if kind == "snmp" else ""))
+               request.form.get("snmp_unit", "").strip() if kind == "snmp" else "", snmp_auth_protocol if kind == "snmp" else "SHA1"))
             db().commit()
             return redirect(url_for("index"))
     selected_device_id = request.args.get("device_id", type=int)
@@ -871,7 +883,7 @@ def check_edit(check_id):
         snmp_user = request.form.get("snmp_username", "").strip()
         snmp_auth = request.form.get("snmp_auth_password", "")
         snmp_priv = request.form.get("snmp_priv_password", "")
-        valid_snmp = (kind != "snmp" or (snmp_user and re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", target.lstrip("."))
+        valid_snmp = (kind != "snmp" or (snmp_auth_protocol in ("MD5", "SHA1", "SHA224", "SHA256", "SHA384", "SHA512") and snmp_user and re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", target.lstrip("."))
                       and (len(snmp_auth) >= 8 or check["snmp_auth_encrypted"])
                       and (len(snmp_priv) >= 8 or check["snmp_priv_encrypted"])))
         if kind not in ("ping", "systemd", "snmp") or not name or not valid_device or (kind in ("systemd", "snmp") and not target) or not (1 <= ssh_port <= 65535) or not interval or not threshold or not valid_snmp:
@@ -880,11 +892,11 @@ def check_edit(check_id):
             auth_enc = encrypt_snmp_secret(snmp_auth) if snmp_auth else check["snmp_auth_encrypted"]
             priv_enc = encrypt_snmp_secret(snmp_priv) if snmp_priv else check["snmp_priv_encrypted"]
             db().execute("""UPDATE checks SET device_id=?,name=?,check_type=?,target=?,ssh_host=?,ssh_user=?,ssh_port=?,
-                         interval_seconds=?,failure_threshold=?,snmp_username=?,snmp_auth_encrypted=?,snmp_priv_encrypted=?,snmp_unit=? WHERE id=?""",
+                         interval_seconds=?,failure_threshold=?,snmp_username=?,snmp_auth_encrypted=?,snmp_priv_encrypted=?,snmp_unit=?,snmp_auth_protocol=? WHERE id=?""",
                          (device_id, name, kind, target, request.form.get("ssh_host", "").strip(),
                           request.form.get("ssh_user", "").strip(), ssh_port, interval, threshold,
                           snmp_user if kind == "snmp" else "", auth_enc if kind == "snmp" else "",
-                          priv_enc if kind == "snmp" else "", request.form.get("snmp_unit", "").strip() if kind == "snmp" else "", check_id))
+                          priv_enc if kind == "snmp" else "", request.form.get("snmp_unit", "").strip() if kind == "snmp" else "", snmp_auth_protocol if kind == "snmp" else "SHA1", check_id))
             db().commit()
             flash("Prüfung wurde aktualisiert.", "success")
             return redirect(url_for("index"))
