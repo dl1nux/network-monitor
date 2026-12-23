@@ -396,7 +396,10 @@ def device_new():
                       request.form.get("device_type", "other"), request.form.get("notes", "")))
         db().commit()
         return redirect(url_for("index"))
-    return render_template("device_form.html", sites=sites, selected_site_id=request.args.get("site_id", type=int))
+    selected_site_id = request.args.get("site_id", type=int)
+    if selected_site_id not in {site["id"] for site in sites}:
+        selected_site_id = sites[0]["id"] if sites else None
+    return render_template("device_form.html", sites=sites, selected_site_id=selected_site_id)
 
 
 @app.route("/devices/<int:device_id>/edit", methods=["GET", "POST"])
@@ -443,7 +446,10 @@ def check_new():
                max(1, int(request.form.get("failure_threshold", 3)))))
             db().commit()
             return redirect(url_for("index"))
-    return render_template("check_form.html", devices=devices, selected_device_id=request.args.get("device_id", type=int))
+    selected_device_id = request.args.get("device_id", type=int)
+    if selected_device_id not in {device["id"] for device in devices}:
+        selected_device_id = devices[0]["id"] if devices else None
+    return render_template("check_form.html", devices=devices, selected_device_id=selected_device_id)
 
 
 @app.route("/checks/<int:check_id>/edit", methods=["GET", "POST"])
