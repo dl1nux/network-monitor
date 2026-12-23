@@ -420,7 +420,7 @@ Entferne oder beschränke insbesondere eine ungeschützte Standard-Community `pu
 /snmp community remove [find name="public"]
 ```
 
-Die SNMP-Firewall sollte zusätzlich UDP-Port 161 nur vom Monitoring-Rechner erlauben und andere SNMP-Abfragen verwerfen. Bei aktivem IPv6 müssen entsprechende IPv6-Firewallregeln ebenfalls berücksichtigt werden. SNMP-Traps auf UDP 162 sind für die regulären Abfragen von Network Monitor nicht erforderlich.
+Die SNMP-Firewall sollte zusätzlich UDP-Port 161 nur vom Monitoring-Rechner erlauben und andere SNMPv3-Abfragen verwerfen. Bei aktivem IPv6 müssen entsprechende IPv6-Firewallregeln ebenfalls berücksichtigt werden. SNMP-Traps auf UDP 162 sind für die regulären Abfragen von Network Monitor nicht erforderlich.
 
 ### MikroTik-Messwerte und OIDs
 
@@ -749,7 +749,6 @@ Dieses Projekt steht unter der **MIT-Lizenz**. Weitere Informationen findest du 
 
 Dies ist eine erste Implementierung. Folgende Funktionen sind Erweiterungen für zukünftige Versionen und noch nicht Bestandteil des aktuellen MVP:
 
-- SNMP-Abfragen
 - Überwachung von Windows-Diensten
 - Überwachung von Docker-Containern
 - Messwert- und Ereignisverläufe mit Diagrammen
