@@ -823,3 +823,20 @@ Im Network Monitor werden Benutzername und Passwort unter **Gerät bearbeiten �
 Danach eine Prüfung vom Typ **MikroTik WLAN / RSSI** anlegen. Als Ziel wird die MAC-Adresse der WLAN-Gegenstelle eingetragen, wie sie in der Registrierungstabelle des MikroTik erscheint. Die Prüfung unterstützt klassisches Wireless (`/interface wireless registration-table`) und das neuere WiFi-Paket (`/interface wifi registration-table`). Wenn die MAC-Adresse nicht mehr registriert ist, schlägt die Prüfung fehl und löst nach der eingestellten Anzahl Fehlversuche einen Alarm aus. Optional kann ein RSSI-Grenzwert in dBm festgelegt werden, z. B. Unterschreitung von `-80` dBm.
 
 Die API-Abfrage ist lesend; Network Monitor ändert keine Router-Konfiguration. Der RSSI-Wert wird aus dem vom Router gemeldeten Signal-Feld übernommen. Für eine Funkstrecke müssen die Gegenstellen separat auf beiden MikroTik-Routern überwacht werden, wenn beide Empfangsrichtungen benötigt werden.
+
+
+### MikroTik-API: passwortloser Benutzer und Gegenstellenerkennung
+
+Der API-Benutzer ist standardmäßig **monitoring**. Ein Passwort ist nicht zwingend erforderlich: HamnetMonitoring verwendet in seiner Release-Konfiguration ausdrücklich `User: monitoring` und ein leeres `Password`. Deshalb kann Network Monitor ein leeres API-Passwort speichern und verwenden. Ein vorhandenes Passwort bleibt erhalten, wenn das Passwortfeld beim Bearbeiten leer bleibt.
+
+Im RouterOS-Gerät muss der Benutzer existieren und die API-Berechtigung besitzen. Für einen passwortlosen Benutzer kann beispielsweise (RouterOS-Terminal) verwendet werden:
+
+```routeros
+/user group add name=monitoring policy=read,api
+/user add name=monitoring group=monitoring password=""
+/ip service set api disabled=no port=8728
+```
+
+Die genaue RouterOS-Syntax kann je nach Version abweichen. Beschränke den API-Dienst unbedingt per Firewall auf die IP des Monitoring-Pi; ein passwortloser API-Benutzer darf niemals aus nicht vertrauenswürdigen Netzen erreichbar sein. Wenn möglich, verwende API-TLS.
+
+Unter **Gerät bearbeiten → MikroTik API-Zugangsdaten** gibt es den Button **API-Verbindung testen**. In der RSSI-Prüfung können die aktuell registrierten WLAN-Gegenstellen über **WLAN-Gegenstellen laden** abgefragt und per MAC-Adresse ausgewählt werden.
