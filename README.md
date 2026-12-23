@@ -395,7 +395,7 @@ Eine eigene SNMPv3-Community mit Authentifizierung und Verschlüsselung sowie au
 /snmp community add name=network-monitor \
     addresses=MONITORING_PI_IP/32 \
     security=private \
-    authentication-protocol=SHA256 \
+    authentication-protocol=SHA1 \
     authentication-password="AUTH_PASSWORT" \
     encryption-protocol=AES \
     encryption-password="PRIV_PASSWORT" \
@@ -441,7 +441,7 @@ Bei Routern anderer Hersteller ist das Grundprinzip gleich, die Konfigurationsme
 
 1. SNMP-Agent aktivieren.
 2. Einen SNMPv3-Benutzer bzw. eine SNMPv3-Zugangskonfiguration mit Sicherheitsstufe **authPriv** anlegen.
-3. SHA-1 als Authentifizierungsalgorithmus und AES-128 als Verschlüsselung wählen. Network Monitor verwendet derzeit SHA-1/AES-128, damit die Konfiguration auch mit RouterOS 7.24.8 und dessen in WinBox angebotenen Optionen kompatibel ist.
+3. SHA-1 als Authentifizierungsalgorithmus und AES-128 als Verschlüsselung wählen. Network Monitor verwendet derzeit SHA-1/AES-128. In RouterOS 7.24.8 sind in der WinBox-Oberfläche für die Authentifizierung MD5 und SHA1 verfügbar; wähle daher SHA1 und AES.
 4. Ausschließlich Lesezugriff erlauben und den Zugriff auf die Quell-IP des Monitoring-Rechners beschränken.
 5. UDP 161 in der Geräte-Firewall nur für diesen Monitoring-Rechner freigeben.
 6. Die herstellerspezifische OID für den gewünschten Messwert ermitteln und in Network Monitor eintragen.
