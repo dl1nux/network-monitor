@@ -507,6 +507,121 @@ sudo systemctl restart network-monitor
 
 **Hinweis:** Die Update-Funktion führt Programmcode aus dem öffentlichen GitHub-Repository mit den Rechten des Dienstbenutzers aus. Aktualisiere daher nur aus dem offiziellen Projekt-Repository und sichere deine Daten regelmäßig.
 
+## Vollständige Deinstallation
+
+Die Deinstallation besteht aus zwei Teilen: zuerst wird Network Monitor auf dem **Monitoring-Rechner** entfernt, danach werden auf den **überwachten Linux-Clients** die eigens für Network Monitor eingerichteten SSH-Zugänge entfernt.
+
+> **Achtung – endgültige Löschung:** Die folgenden Schritte löschen die lokale Datenbank, Konfiguration, Schlüssel und Sicherungen von Network Monitor. Exportiere vorher bei Bedarf deine Standort-/Geräte-/Prüfungsdefinitionen und sichere die Datenbank. Führe die Befehle nur aus, wenn du Network Monitor wirklich vollständig entfernen möchtest.
+
+### 1. Network Monitor auf dem Monitoring-Rechner entfernen
+
+Per SSH am Raspberry Pi bzw. Linux-Monitoring-Rechner anmelden und den Dienst stoppen sowie deaktivieren:
+
+```bash
+sudo systemctl disable --now network-monitor
+```
+
+Danach die systemd-Dienstdatei entfernen und systemd neu laden:
+
+```bash
+sudo rm -f /etc/systemd/system/network-monitor.service
+sudo systemctl daemon-reload
+sudo systemctl reset-failed network-monitor
+```
+
+Anschließend Programm, Daten, Konfiguration und den Dienstbenutzer entfernen:
+
+```bash
+sudo rm -rf /opt/network-monitor
+sudo rm -rf /var/lib/network-monitor
+sudo rm -rf /etc/network-monitor
+sudo userdel network-monitor
+```
+
+Damit werden insbesondere gelöscht:
+
+- Programmdateien und Python-Umgebung unter `/opt/network-monitor`.
+- SQLite-Datenbank, Ereignis-/Aktivitätsprotokolle, Datenbanksicherungen und der geheime Anwendungsschlüssel unter `/var/lib/network-monitor`.
+- Der private SSH-Schlüssel `id_ed25519`, der öffentliche Schlüssel und die `known_hosts`-Datei unter `/var/lib/network-monitor/.ssh`.
+- Die Konfiguration einschließlich Telegram-Bot-Token unter `/etc/network-monitor`.
+- Das Linux-Dienstkonto `network-monitor`.
+
+Prüfe anschließend, ob der Dienst entfernt wurde:
+
+```bash
+systemctl status network-monitor
+` ``
+
+Die Meldung `Unit network-monitor.service could not be found` ist in diesem Fall erwartet.
+
+**Nicht automatisch entfernte Komponenten:** Die bei der Installation eventuell zusätzlich installierten Systempakete (`git`, Python, `ping`/iputils und OpenSSH-Client) werden absichtlich nicht deinstalliert. Sie können von anderen Programmen benötigt werden. Auch eine separat eingerichtete Firewall-Regel für TCP-Port 8080 wird nicht automatisch entfernt; lösche eine solche Regel bei Bedarf gezielt mit dem von dir verwendeten Firewall-Werkzeug.
+
+Wenn du Caddy oder einen anderen Reverse Proxy ausschließlich für Network Monitor eingerichtet hast, entferne dessen separate Konfiguration und Dienste ebenfalls gezielt. Teile sich der Proxy andere Websites oder Anwendungen, darfst du ihn nicht komplett deinstallieren.
+
+### 2. SSH-Zugang auf jedem überwachten Client entfernen
+
+Diese Schritte führst du auf **jedem Linux-Client** aus, auf dem du den SSH-Zugang für Network Monitor eingerichtet hast. Melde dich dort per SSH mit einem Administratorkonto an.
+
+#### Benutzer `monitor` entfernen
+
+Der Einrichtungsassistent und die manuelle Anleitung verwenden den Benutzer `monitor`. Wenn dieser Benutzer ausschließlich für Network Monitor angelegt wurde, entferne ihn samt Home-Verzeichnis:
+
+```bash
+sudo userdel --remove monitor
+```
+
+Dadurch werden auch `/home/monitor/.ssh/authorized_keys` und der dort hinterlegte öffentliche Schlüssel entfernt.
+
+**Wichtig:** Verwende den Befehl nur, wenn der Benutzer `monitor` nicht für andere Anwendungen oder administrative Aufgaben gebraucht wird. Enthält das Konto noch benötigte Dateien oder wird es anderweitig verwendet, lösche stattdessen nur den Network-Monitor-Schlüssel aus `/home/monitor/.ssh/authorized_keys`. Entferne dabei ausschließlich die passende öffentliche Schlüsselzeile und lasse andere Schlüssel stehen.
+
+Prüfe, ob der Benutzer noch existiert:
+
+```bash
+id monitor
+```
+
+Die Meldung, dass kein solcher Benutzer existiert, ist nach erfolgreicher Entfernung erwartet.
+
+#### SSH-Server nur bei Bedarf deinstallieren
+
+Network Monitor installiert auf den Clients keinen SSH-Server automatisch; der SSH-Server wurde gegebenenfalls im Rahmen der Client-Einrichtung installiert. **Deinstalliere ihn nur, wenn kein anderer Administrator und kein anderer Dienst mehr SSH benötigt.**
+
+Auf Debian / Raspberry Pi OS kannst du ihn andernfalls lediglich deaktivieren:
+
+```bash
+sudo systemctl disable --now ssh
+```
+
+Wenn du sicher bist, dass OpenSSH-Server nicht mehr gebraucht wird, kannst du das Paket zusätzlich entfernen:
+
+```bash
+sudo apt remove openssh-server
+```
+
+Die Paketentfernung ist optional. Sie ist nicht erforderlich, um den Network-Monitor-Benutzer und dessen Schlüssel zu entfernen.
+
+### 3. Alternative: Nur einen einzelnen Client aus der Überwachung entfernen
+
+Wenn Network Monitor weiterbetrieben wird und lediglich ein bestimmter Client nicht mehr überwacht werden soll:
+
+1. Lösche in der Weboberfläche zuerst alle Prüfungen des betreffenden Geräts und danach das Gerät selbst.
+2. Entferne auf dem Client den eigens dafür eingerichteten Benutzer `monitor` samt Home-Verzeichnis – aber nur, wenn er ausschließlich dafür verwendet wurde (siehe Abschnitt 2).
+3. Entferne auf dem Monitoring-Rechner den Hostschlüssel dieses Clients aus der Datei `known_hosts`, damit kein veralteter Eintrag zurückbleibt. Bei Standardport 22:
+
+   ```bash
+   sudo -u network-monitor -H ssh-keygen -R CLIENT-HOSTNAME -f /var/lib/network-monitor/.ssh/known_hosts
+   ```
+
+   Bei einem abweichenden SSH-Port, zum Beispiel 2222:
+
+   ```bash
+   sudo -u network-monitor -H ssh-keygen -R '[CLIENT-HOSTNAME]:2222' -f /var/lib/network-monitor/.ssh/known_hosts
+   ```
+
+   Ersetze `CLIENT-HOSTNAME` durch exakt den Hostnamen oder die IP-Adresse, die in der Prüfung als SSH-Host eingetragen war. Wenn du denselben Host unter mehreren Namen oder IP-Adressen eingetragen hast, entferne die entsprechenden Einträge ebenfalls.
+
+Der private SSH-Schlüssel des Monitoring-Rechners wird bei dieser Variante **nicht** gelöscht, weil er möglicherweise weiterhin für andere Clients verwendet wird.
+
 ## Entwicklung
 
 Für eine lokale Entwicklungsumgebung:
