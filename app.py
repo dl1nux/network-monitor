@@ -178,14 +178,14 @@ async def snmp_get_async(host, oid, username, auth_password, priv_password):
     from pysnmp.hlapi.v3arch.asyncio import (
         SnmpEngine, UsmUserData, UdpTransportTarget, ContextData,
         ObjectType, ObjectIdentity, get_cmd,
-        USM_AUTH_HMAC192_SHA256, USM_PRIV_CFB128_AES,
+        USM_AUTH_HMAC96_SHA, USM_PRIV_CFB128_AES,
     )
     engine = SnmpEngine()
     try:
         error_indication, error_status, error_index, var_binds = await get_cmd(
             engine,
             UsmUserData(username, authKey=auth_password, privKey=priv_password,
-                        authProtocol=USM_AUTH_HMAC192_SHA256, privProtocol=USM_PRIV_CFB128_AES),
+                        authProtocol=USM_AUTH_HMAC96_SHA, privProtocol=USM_PRIV_CFB128_AES),
             await UdpTransportTarget.create((host, 161), timeout=3, retries=1),
             ContextData(),
             ObjectType(ObjectIdentity(oid)),
