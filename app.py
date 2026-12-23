@@ -82,7 +82,7 @@ def init_db():
     CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sites(id INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY, site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE, name TEXT NOT NULL, address TEXT NOT NULL, device_type TEXT NOT NULL DEFAULT 'other', notes TEXT DEFAULT '');
-    CREATE TABLE IF NOT EXISTS checks(id INTEGER PRIMARY KEY, device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE, name TEXT NOT NULL, check_type TEXT NOT NULL CHECK(check_type IN ('ping','systemd','snmp')), target TEXT NOT NULL, ssh_host TEXT DEFAULT '', ssh_user TEXT DEFAULT '', ssh_port INTEGER DEFAULT 22, interval_seconds INTEGER NOT NULL DEFAULT 60, failure_threshold INTEGER NOT NULL DEFAULT 3, enabled INTEGER NOT NULL DEFAULT 1, last_status TEXT DEFAULT 'unknown', last_message TEXT DEFAULT '', last_checked TEXT DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, incident_since TEXT DEFAULT '', alert_message_id INTEGER DEFAULT NULL, ping_avg_ms REAL, ping_max_ms REAL, ping_count INTEGER, snmp_username TEXT DEFAULT '', snmp_auth_encrypted TEXT DEFAULT '', snmp_priv_encrypted TEXT DEFAULT '', snmp_unit TEXT DEFAULT '', snmp_min_value REAL);
+    CREATE TABLE IF NOT EXISTS checks(id INTEGER PRIMARY KEY, device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE, name TEXT NOT NULL, check_type TEXT NOT NULL CHECK(check_type IN ('ping','systemd','snmp')), target TEXT NOT NULL, ssh_host TEXT DEFAULT '', ssh_user TEXT DEFAULT '', ssh_port INTEGER DEFAULT 22, interval_seconds INTEGER NOT NULL DEFAULT 300, failure_threshold INTEGER NOT NULL DEFAULT 3, enabled INTEGER NOT NULL DEFAULT 1, last_status TEXT DEFAULT 'unknown', last_message TEXT DEFAULT '', last_checked TEXT DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, incident_since TEXT DEFAULT '', alert_message_id INTEGER DEFAULT NULL, ping_avg_ms REAL, ping_max_ms REAL, ping_count INTEGER, snmp_username TEXT DEFAULT '', snmp_auth_encrypted TEXT DEFAULT '', snmp_priv_encrypted TEXT DEFAULT '', snmp_unit TEXT DEFAULT '', snmp_min_value REAL);
     CREATE TABLE IF NOT EXISTS snmp_device_credentials(device_id INTEGER PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE, username TEXT NOT NULL, auth_encrypted TEXT NOT NULL, priv_encrypted TEXT NOT NULL, auth_protocol TEXT NOT NULL DEFAULT 'SHA1');
     CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, check_id INTEGER, device_name TEXT NOT NULL, check_name TEXT NOT NULL, state TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS activity_log(id INTEGER PRIMARY KEY, check_id INTEGER, check_type TEXT NOT NULL, site_name TEXT NOT NULL, device_name TEXT NOT NULL, check_name TEXT NOT NULL, state TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL);
@@ -102,7 +102,7 @@ def init_db():
             id INTEGER PRIMARY KEY, device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
             name TEXT NOT NULL, check_type TEXT NOT NULL CHECK(check_type IN ('ping','systemd','snmp')),
             target TEXT NOT NULL, ssh_host TEXT DEFAULT '', ssh_user TEXT DEFAULT '', ssh_port INTEGER DEFAULT 22,
-            interval_seconds INTEGER NOT NULL DEFAULT 60, failure_threshold INTEGER NOT NULL DEFAULT 3,
+            interval_seconds INTEGER NOT NULL DEFAULT 300, failure_threshold INTEGER NOT NULL DEFAULT 3,
             enabled INTEGER NOT NULL DEFAULT 1, last_status TEXT DEFAULT 'unknown', last_message TEXT DEFAULT '',
             last_checked TEXT DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, incident_since TEXT DEFAULT '',
             alert_message_id INTEGER DEFAULT NULL, ping_avg_ms REAL, ping_max_ms REAL, ping_count INTEGER,
@@ -993,6 +993,10 @@ def device_snmp_discovery(device_id):
             flash(f"Sensorerkennung fehlgeschlagen: {str(exc)[:240]}", "error")
     elif request.method == "POST" and request.form.get("action") == "create":
         indexes = request.form.getlist("selected_sensor")
+        try:
+            interval = max(10, min(86400, int(request.form.get("interval_seconds", 300))))
+        except (TypeError, ValueError):
+            interval = 300
         created = 0
         for index in indexes:
             if not index.isdigit():
@@ -1011,8 +1015,8 @@ def device_snmp_discovery(device_id):
             default_min = 20.0 if unit == "dV" else None
             db().execute("""INSERT INTO checks(device_id,name,check_type,target,interval_seconds,failure_threshold,
                 snmp_username,snmp_auth_encrypted,snmp_priv_encrypted,snmp_unit,snmp_auth_protocol,snmp_min_value)
-                VALUES(?,?,'snmp',?,60,3,?,?,?,?,?,?)""",
-                (device_id, f"MikroTik: {name[:100]}", oid, profile["username"], profile["auth_encrypted"],
+                VALUES(?,?, 'snmp', ?, ?,3,?,?,?,?,?,?)""",
+                (device_id, f"MikroTik: {name[:100]}", oid, interval, profile["username"], profile["auth_encrypted"],
                  profile["priv_encrypted"], unit, profile["auth_protocol"] or "SHA1", default_min))
             created += 1
         db().commit()
@@ -1073,7 +1077,7 @@ def check_new():
               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
               (device_id, name, kind, target,
                request.form.get("ssh_host", "").strip(), request.form.get("ssh_user", "").strip(),
-               int(request.form.get("ssh_port", 22)), max(10, int(request.form.get("interval_seconds", 60))),
+               int(request.form.get("ssh_port", 22)), max(10, int(request.form.get("interval_seconds", 300))),
                max(1, int(request.form.get("failure_threshold", 3))), snmp_user if kind == "snmp" else "",
                auth_enc if kind == "snmp" else "",
                priv_enc if kind == "snmp" else "",
@@ -1113,7 +1117,7 @@ def check_edit(check_id):
         valid_device = db().execute("SELECT id FROM devices WHERE id=?", (device_id,)).fetchone() if device_id else None
         try:
             ssh_port = int(request.form.get("ssh_port", 22))
-            interval = max(10, int(request.form.get("interval_seconds", 60)))
+            interval = max(10, int(request.form.get("interval_seconds", 300)))
             threshold = max(1, int(request.form.get("failure_threshold", 3)))
         except ValueError:
             ssh_port, interval, threshold = 0, 0, 0
@@ -1442,7 +1446,7 @@ def backup():
                                 snmp_username,snmp_unit,snmp_auth_protocol)
                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                   (device_map[parent], check["name"], check["check_type"], check["target"], check.get("ssh_host",""),
-                   check.get("ssh_user",""), check.get("ssh_port",22), check.get("interval_seconds",60),
+                   check.get("ssh_user",""), check.get("ssh_port",22), check.get("interval_seconds",300),
                    check.get("failure_threshold",3), 0 if check["check_type"] == "snmp" else check.get("enabled",1),
                    check.get("snmp_username","") if check["check_type"] == "snmp" else "",
                    check.get("snmp_unit","") if check["check_type"] == "snmp" else "",
