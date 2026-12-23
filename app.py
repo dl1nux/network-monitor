@@ -83,7 +83,7 @@ def init_db():
     CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sites(id INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY, site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE, name TEXT NOT NULL, address TEXT NOT NULL, device_type TEXT NOT NULL DEFAULT 'other', notes TEXT DEFAULT '');
-    CREATE TABLE IF NOT EXISTS checks(id INTEGER PRIMARY KEY, device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE, name TEXT NOT NULL, check_type TEXT NOT NULL CHECK(check_type IN ('ping','systemd','snmp')), target TEXT NOT NULL, ssh_host TEXT DEFAULT '', ssh_user TEXT DEFAULT '', ssh_port INTEGER DEFAULT 22, interval_seconds INTEGER NOT NULL DEFAULT 300, failure_threshold INTEGER NOT NULL DEFAULT 3, enabled INTEGER NOT NULL DEFAULT 1, last_status TEXT DEFAULT 'unknown', last_message TEXT DEFAULT '', last_checked TEXT DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, incident_since TEXT DEFAULT '', alert_message_id INTEGER DEFAULT NULL, ping_avg_ms REAL, ping_max_ms REAL, ping_count INTEGER, snmp_username TEXT DEFAULT '', snmp_auth_encrypted TEXT DEFAULT '', snmp_priv_encrypted TEXT DEFAULT '', snmp_unit TEXT DEFAULT '', snmp_min_value REAL, snmp_threshold_operator TEXT DEFAULT '', snmp_threshold_value REAL);
+    CREATE TABLE IF NOT EXISTS checks(id INTEGER PRIMARY KEY, device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE, name TEXT NOT NULL, check_type TEXT NOT NULL CHECK(check_type IN ('ping','systemd','snmp','mikrotik_rssi')), target TEXT NOT NULL, ssh_host TEXT DEFAULT '', ssh_user TEXT DEFAULT '', ssh_port INTEGER DEFAULT 22, interval_seconds INTEGER NOT NULL DEFAULT 300, failure_threshold INTEGER NOT NULL DEFAULT 3, enabled INTEGER NOT NULL DEFAULT 1, last_status TEXT DEFAULT 'unknown', last_message TEXT DEFAULT '', last_checked TEXT DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, incident_since TEXT DEFAULT '', alert_message_id INTEGER DEFAULT NULL, ping_avg_ms REAL, ping_max_ms REAL, ping_count INTEGER, snmp_username TEXT DEFAULT '', snmp_auth_encrypted TEXT DEFAULT '', snmp_priv_encrypted TEXT DEFAULT '', snmp_unit TEXT DEFAULT '', snmp_min_value REAL, snmp_threshold_operator TEXT DEFAULT '', snmp_threshold_value REAL);
     CREATE TABLE IF NOT EXISTS mikrotik_api_credentials(device_id INTEGER PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE, username TEXT NOT NULL, password_encrypted TEXT NOT NULL, port INTEGER NOT NULL DEFAULT 8728, use_tls INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS mikrotik_api_credentials(device_id INTEGER PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE, username TEXT NOT NULL, password_encrypted TEXT NOT NULL, port INTEGER NOT NULL DEFAULT 8728, use_tls INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS snmp_device_credentials(device_id INTEGER PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE, username TEXT NOT NULL, auth_encrypted TEXT NOT NULL, priv_encrypted TEXT NOT NULL, auth_protocol TEXT NOT NULL DEFAULT 'SHA1');
@@ -99,7 +99,7 @@ def init_db():
     # Alte SQLite-Tabellen hatten einen CHECK-Constraint nur für ping/systemd.
     # Tabelle kontrolliert migrieren, damit bestehende Prüfungen erhalten bleiben.
     schema = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='checks'").fetchone()[0]
-    if "('ping','systemd')" in schema or "('ping', 'systemd')" in schema:
+    if "mikrotik_rssi" not in schema:
         conn.execute("PRAGMA foreign_keys=OFF")
         conn.execute("""CREATE TABLE checks_new(
             id INTEGER PRIMARY KEY, device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
@@ -1127,7 +1127,7 @@ def check_new():
         snmp_auth_protocol = profile["auth_protocol"] if profile else "SHA1"
         valid_snmp = (kind != "snmp" or (profile is not None
                       and re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", target.lstrip("."))))
-        if kind not in ("ping", "systemd", "snmp", "mikrotik_rssi") or not name or not valid_snmp or (kind == "mikrotik_rssi" and not db().execute("SELECT 1 FROM mikrotik_api_credentials WHERE device_id=?", (device_id,)).fetchone()) or (kind in ("systemd", "snmp", "mikrotik_rssi") and not target):
+        if kind not in ("ping", "systemd", "snmp", "mikrotik_rssi") or not name or not valid_snmp or (kind == "mikrotik_rssi" and not db().execute("SELECT 1 FROM mikrotik_api_credentials WHERE device_id=?", (device_id,)).fetchone()) or (kind in ("systemd", "snmp", "mikrotik_rssi") and not target) or (kind == "mikrotik_rssi" and not db().execute("SELECT 1 FROM mikrotik_api_credentials WHERE device_id=?", (device_id,)).fetchone()):
             flash("Bitte Prüftyp, Name, OID und SNMPv3-Zugangsdaten gültig ausfüllen. Passwörter müssen mindestens 8 Zeichen haben.", "error")
         else:
             if kind == "snmp":
