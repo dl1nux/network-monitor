@@ -17,7 +17,7 @@
   <hr>
   <h2>Letztes erfolgreiches Update</h2>
   {% if last_success_at %}
-    <p><strong>Zeitpunkt:</strong> {{ last_success_at }}</p>
+    <p><strong>Zeitpunkt:</strong> <time class="local-time" datetime="{{ last_success_at }}">{{ last_success_at }}</time></p>
     <p><strong>Installierter Commit danach:</strong> <code>{{ last_success_commit[:7] }}</code></p>
   {% else %}
     <p class="muted">Bisher wurde noch kein Update erfolgreich abgeschlossen.</p>
