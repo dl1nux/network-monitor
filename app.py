@@ -997,7 +997,13 @@ def device_snmp_discovery(device_id):
             name = request.form.get(f"sensor_name_{index}", "").strip()
             oid = request.form.get(f"sensor_oid_{index}", "").strip()
             unit = request.form.get(f"sensor_unit_{index}", "").strip()
-            if not name or not re.fullmatch(r"[0-9]+(?:\\.[0-9]+)+", oid) or not oid.startswith(MIKROTIK_GAUGE_VALUE_BASE + "."):
+            allowed_units = ("°C", "U/min", "dV", "dA", "dW", "Status")
+            if (not name or unit not in allowed_units
+                    or oid != f"{MIKROTIK_GAUGE_VALUE_BASE}.{index}"
+                    or not re.fullmatch(r"[0-9]+(?:\\.[0-9]+)+", oid)):
+                continue
+            exists = db().execute("SELECT 1 FROM checks WHERE device_id=? AND check_type='snmp' AND target=?", (device_id, oid)).fetchone()
+            if exists:
                 continue
             default_min = 20.0 if unit == "dV" else None
             db().execute("""INSERT INTO checks(device_id,name,check_type,target,interval_seconds,failure_threshold,
