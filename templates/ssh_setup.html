@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel narrow">
+  <h1>SSH-Einrichtung für ein Zielgerät</h1>
+  <p>Der Assistent richtet auf einem Linux-Zielgerät den Benutzer <strong>monitor</strong> ein und installiert den öffentlichen Schlüssel des Network Monitors.</p>
+  {% if success %}
+    <p class="flash success">Einrichtung abgeschlossen. Der Schlüsselzugriff als monitor wurde erfolgreich getestet.</p>
+    <p><strong>Ziel:</strong> {{ host }}:{{ port }} · <strong>SSH-Benutzer:</strong> monitor</p>
+    <p>Lege jetzt unter „Prüfung anlegen“ eine systemd-Prüfung an. Als SSH-Benutzer verwendest du <code>monitor</code>.</p>
+    <a class="button" href="{{ url_for('check_new') }}">Monitoring-Prüfung anlegen</a>
+    <p><a href="{{ url_for('ssh_setup') }}">Weiteres Gerät einrichten</a></p>
+  {% elif stage == 'confirm' %}
+    <p>Vergleiche diesen Fingerabdruck mit dem Fingerabdruck, den du direkt auf dem Zielgerät ermittelst. Nur fortfahren, wenn beide exakt übereinstimmen.</p>
+    <label>Vom Zielgerät gemeldeter SSH-Fingerabdruck</label>
+    <pre>{{ fingerprint }}</pre>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="stage" value="provision">
+      <input type="hidden" name="host" value="{{ host }}">
+      <input type="hidden" name="port" value="{{ port }}">
+      <input type="hidden" name="admin_user" value="{{ admin_user }}">
+      <input type="hidden" name="fingerprint" value="{{ fingerprint }}">
+      <label>Passwort des Admin-Benutzers {{ admin_user }}<input type="password" name="admin_password" autocomplete="new-password" required></label>
+      <p class="muted">Das Passwort wird nur für diesen Einrichtungsvorgang verwendet. Es wird nicht in der Datenbank oder Sitzung gespeichert.</p>
+      <button>Fingerabdruck bestätigen und monitor einrichten</button>
+    </form>
+  {% else %}
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="stage" value="fingerprint">
+      <label>IP-Adresse oder Hostname<input name="host" value="{{ host or '' }}" placeholder="z. B. 192.168.1.50" required></label>
+      <label>SSH-Port<input type="number" name="port" value="{{ port or 22 }}" min="1" max="65535" required></label>
+      <label>Vorhandener Admin-Benutzer<input name="admin_user" value="{{ admin_user or 'pi' }}" required></label>
+      <button>SSH-Fingerabdruck ermitteln</button>
+    </form>
+  {% endif %}
+  <hr>
+  <p class="muted"><strong>Hinweis:</strong> Der Assistent benötigt einen erreichbaren SSH-Dienst und sudo-Rechte des Admin-Benutzers. Er legt den Benutzer <code>monitor</code> bei Bedarf an und ergänzt den Schlüssel in <code>/home/monitor/.ssh/authorized_keys</code>. Der Schlüssel wird auf dem Monitoring-Server unter <code>/var/lib/network-monitor/.ssh/</code> erzeugt.</p>
+</section>
+{% endblock %}
