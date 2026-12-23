@@ -1,0 +1,16 @@
+<div class="activity-heading"><h2>Letzte Aktivitäten</h2><span class="muted">Die letzten 25 Prüfvorgänge · automatische Aktualisierung</span></div>
+{% if activities %}
+<div class="activity-log">
+{% for item in activities %}
+<div class="activity-row">
+  <time class="activity-time local-time" datetime="{{ item.created_at }}">{{ item.created_at }}</time>
+  <span class="activity-kind">{{ {'ping':'PING','systemd':'SYSTEMD','snmp':'SNMP','mikrotik_rssi':'RSSI'}.get(item.check_type,item.check_type|upper) }}</span>
+  <span class="activity-description"><strong>{{ item.check_name }}</strong><small>{{ item.device_name }} · {{ item.site_name }}</small></span>
+  <span class="activity-state {{ item.state }}">{{ {'online':'ONLINE','warning':'WARNUNG','offline':'OFFLINE','unknown':'UNBEKANNT'}.get(item.state,item.state|upper) }}</span>
+  <span class="activity-message">{{ item.message }}</span>
+</div>
+{% endfor %}
+</div>
+{% else %}
+<p class="empty-inline">Noch keine Aktivitäten protokolliert. Sobald Prüfungen laufen, erscheinen sie hier.</p>
+{% endif %}
