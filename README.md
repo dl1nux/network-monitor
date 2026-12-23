@@ -806,3 +806,20 @@ Dies ist eine erste Implementierung. Folgende Funktionen sind Erweiterungen für
 - Erweiterte Regeln für die Benachrichtigung
 
 Beiträge, Verbesserungsvorschläge und Fehlermeldungen sind willkommen.
+
+
+## MikroTik-WLAN-RSSI überwachen
+
+Für RSSI-Prüfungen wird die RouterOS-API verwendet. Das Gerät benötigt einen API-Benutzer mit ausschließlich lesenden Rechten und dem API-Recht. Beispiel für RouterOS (Zugriff auf die IP des Monitoring-Pi beschränken):
+
+```routeros
+/user group add name=monitoring policy=read,api
+/user add name=monitoring group=monitoring address=MONITORING-IP
+/ip service set api disabled=no port=8728
+```
+
+Im Network Monitor werden Benutzername und Passwort unter **Gerät bearbeiten → MikroTik API-Zugangsdaten** hinterlegt. Standard ist TCP 8728. Wenn RouterOS-API-TLS eingerichtet ist, kann TLS und üblicherweise Port 8729 aktiviert werden. Firewall-Regeln sollten den Zugriff auf die IP des Monitoring-Pi begrenzen. API-Zugangsdaten werden verschlüsselt gespeichert.
+
+Danach eine Prüfung vom Typ **MikroTik WLAN / RSSI** anlegen. Als Ziel wird die MAC-Adresse der WLAN-Gegenstelle eingetragen, wie sie in der Registrierungstabelle des MikroTik erscheint. Die Prüfung unterstützt klassisches Wireless (`/interface wireless registration-table`) und das neuere WiFi-Paket (`/interface wifi registration-table`). Wenn die MAC-Adresse nicht mehr registriert ist, schlägt die Prüfung fehl und löst nach der eingestellten Anzahl Fehlversuche einen Alarm aus. Optional kann ein RSSI-Grenzwert in dBm festgelegt werden, z. B. Unterschreitung von `-80` dBm.
+
+Die API-Abfrage ist lesend; Network Monitor ändert keine Router-Konfiguration. Der RSSI-Wert wird aus dem vom Router gemeldeten Signal-Feld übernommen. Für eine Funkstrecke müssen die Gegenstellen separat auf beiden MikroTik-Routern überwacht werden, wenn beide Empfangsrichtungen benötigt werden.
