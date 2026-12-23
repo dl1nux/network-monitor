@@ -83,6 +83,7 @@ def init_db():
     CREATE TABLE IF NOT EXISTS sites(id INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY, site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE, name TEXT NOT NULL, address TEXT NOT NULL, device_type TEXT NOT NULL DEFAULT 'other', notes TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS checks(id INTEGER PRIMARY KEY, device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE, name TEXT NOT NULL, check_type TEXT NOT NULL CHECK(check_type IN ('ping','systemd','snmp')), target TEXT NOT NULL, ssh_host TEXT DEFAULT '', ssh_user TEXT DEFAULT '', ssh_port INTEGER DEFAULT 22, interval_seconds INTEGER NOT NULL DEFAULT 60, failure_threshold INTEGER NOT NULL DEFAULT 3, enabled INTEGER NOT NULL DEFAULT 1, last_status TEXT DEFAULT 'unknown', last_message TEXT DEFAULT '', last_checked TEXT DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, incident_since TEXT DEFAULT '', alert_message_id INTEGER DEFAULT NULL, ping_avg_ms REAL, ping_max_ms REAL, ping_count INTEGER, snmp_username TEXT DEFAULT '', snmp_auth_encrypted TEXT DEFAULT '', snmp_priv_encrypted TEXT DEFAULT '', snmp_unit TEXT DEFAULT '', snmp_min_value REAL);
+    CREATE TABLE IF NOT EXISTS snmp_device_credentials(device_id INTEGER PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE, username TEXT NOT NULL, auth_encrypted TEXT NOT NULL, priv_encrypted TEXT NOT NULL, auth_protocol TEXT NOT NULL DEFAULT 'SHA1');
     CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, check_id INTEGER, device_name TEXT NOT NULL, check_name TEXT NOT NULL, state TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS activity_log(id INTEGER PRIMARY KEY, check_id INTEGER, check_type TEXT NOT NULL, site_name TEXT NOT NULL, device_name TEXT NOT NULL, check_name TEXT NOT NULL, state TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL);
     """)
@@ -114,6 +115,9 @@ def init_db():
         conn.execute("DROP TABLE checks")
         conn.execute("ALTER TABLE checks_new RENAME TO checks")
         conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("""INSERT OR IGNORE INTO snmp_device_credentials(device_id,username,auth_encrypted,priv_encrypted,auth_protocol)
+        SELECT c.device_id,c.snmp_username,c.snmp_auth_encrypted,c.snmp_priv_encrypted,COALESCE(NULLIF(c.snmp_auth_protocol,''),'SHA1')
+        FROM checks c WHERE c.check_type='snmp' AND c.snmp_username<>'' AND c.snmp_auth_encrypted<>'' AND c.snmp_priv_encrypted<>'' GROUP BY c.device_id""")
     conn.commit()
     conn.close()
 
@@ -845,24 +849,36 @@ def check_new():
         else:
             snmp_unit = request.form.get("snmp_unit", "").strip()
             snmp_min_value = request.form.get("snmp_min_value", "").strip()
-        snmp_user = request.form.get("snmp_username", "").strip()
+        device_id = request.form.get("device_id", type=int)
+        profile = db().execute("SELECT * FROM snmp_device_credentials WHERE device_id=?", (device_id,)).fetchone() if device_id else None
+        snmp_user = request.form.get("snmp_username", "").strip() or (profile["username"] if profile else "")
         snmp_auth = request.form.get("snmp_auth_password", "")
         snmp_priv = request.form.get("snmp_priv_password", "")
-        snmp_auth_protocol = request.form.get("snmp_auth_protocol", "SHA1")
-        valid_snmp = (kind != "snmp" or (snmp_auth_protocol in ("MD5", "SHA1", "SHA224", "SHA256", "SHA384", "SHA512") and snmp_user and len(snmp_auth) >= 8 and len(snmp_priv) >= 8
-                      and re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", target.lstrip("."))))
+        snmp_auth_protocol = request.form.get("snmp_auth_protocol", "").strip() or (profile["auth_protocol"] if profile else "SHA1")
+        auth_enc = encrypt_snmp_secret(snmp_auth) if snmp_auth else (profile["auth_encrypted"] if profile else "")
+        priv_enc = encrypt_snmp_secret(snmp_priv) if snmp_priv else (profile["priv_encrypted"] if profile else "")
+        passwords_ok = ((len(snmp_auth) >= 8 and len(snmp_priv) >= 8) if (snmp_auth or snmp_priv) else bool(profile))
+        valid_snmp = (kind != "snmp" or (snmp_auth_protocol in ("MD5", "SHA1", "SHA224", "SHA256", "SHA384", "SHA512") and snmp_user and passwords_ok
+                      and re.fullmatch(r"[0-9]+(?:\\.[0-9]+)+", target.lstrip("."))))
         if kind not in ("ping", "systemd", "snmp") or not name or not valid_snmp or (kind in ("systemd", "snmp") and not target):
             flash("Bitte Prüftyp, Name, OID und SNMPv3-Zugangsdaten gültig ausfüllen. Passwörter müssen mindestens 8 Zeichen haben.", "error")
         else:
+            if kind == "snmp":
+                db().execute("""INSERT INTO snmp_device_credentials(device_id,username,auth_encrypted,priv_encrypted,auth_protocol)
+                    VALUES(?,?,?,?,?) ON CONFLICT(device_id) DO UPDATE SET username=excluded.username,
+                    auth_encrypted=excluded.auth_encrypted,priv_encrypted=excluded.priv_encrypted,auth_protocol=excluded.auth_protocol""",
+                    (device_id, snmp_user, auth_enc, priv_enc, snmp_auth_protocol))
+                db().execute("""UPDATE checks SET snmp_username=?,snmp_auth_encrypted=?,snmp_priv_encrypted=?,snmp_auth_protocol=?
+                    WHERE device_id=? AND check_type='snmp'""", (snmp_user, auth_enc, priv_enc, snmp_auth_protocol, device_id))
             db().execute("""INSERT INTO checks(device_id,name,check_type,target,ssh_host,ssh_user,ssh_port,interval_seconds,failure_threshold,
                             snmp_username,snmp_auth_encrypted,snmp_priv_encrypted,snmp_unit,snmp_auth_protocol,snmp_min_value)
               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-              (request.form["device_id"], name, kind, target,
+              (device_id, name, kind, target,
                request.form.get("ssh_host", "").strip(), request.form.get("ssh_user", "").strip(),
                int(request.form.get("ssh_port", 22)), max(10, int(request.form.get("interval_seconds", 60))),
-               max(1, int(request.form.get("failure_threshold", 3))), snmp_user,
-               encrypt_snmp_secret(snmp_auth) if kind == "snmp" else "",
-               encrypt_snmp_secret(snmp_priv) if kind == "snmp" else "",
+               max(1, int(request.form.get("failure_threshold", 3))), snmp_user if kind == "snmp" else "",
+               auth_enc if kind == "snmp" else "",
+               priv_enc if kind == "snmp" else "",
                snmp_unit if kind == "snmp" else "", snmp_auth_protocol if kind == "snmp" else "SHA1",
                (float(snmp_min_value) if kind == "snmp" and snmp_min_value else None)))
             db().commit()
