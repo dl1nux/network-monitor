@@ -83,6 +83,10 @@ def init_db():
     CREATE TABLE IF NOT EXISTS checks(id INTEGER PRIMARY KEY, device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE, name TEXT NOT NULL, check_type TEXT NOT NULL CHECK(check_type IN ('ping','systemd')), target TEXT NOT NULL, ssh_host TEXT DEFAULT '', ssh_user TEXT DEFAULT '', ssh_port INTEGER DEFAULT 22, interval_seconds INTEGER NOT NULL DEFAULT 60, failure_threshold INTEGER NOT NULL DEFAULT 3, enabled INTEGER NOT NULL DEFAULT 1, last_status TEXT DEFAULT 'unknown', last_message TEXT DEFAULT '', last_checked TEXT DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, incident_since TEXT DEFAULT '', alert_message_id INTEGER DEFAULT NULL);
     CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, check_id INTEGER, device_name TEXT NOT NULL, check_name TEXT NOT NULL, state TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL);
     """)
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(checks)")}
+    for name, sql_type in (("ping_avg_ms", "REAL"), ("ping_max_ms", "REAL"), ("ping_count", "INTEGER")):
+        if name not in columns:
+            conn.execute(f"ALTER TABLE checks ADD COLUMN {name} {sql_type}")
     conn.commit()
     conn.close()
 
@@ -125,7 +129,8 @@ def telegram_send(text, buttons=None):
 def run_check(check):
     if check["check_type"] == "ping":
         # Ping-Prüfungen verwenden immer die am Gerät hinterlegte Adresse.
-        command = ["ping", "-c", "1", "-W", "2", "--", check["device_address"]]
+        # Vier Echo-Requests pro Messvorgang; Auswertung aus der ping-Zusammenfassung.
+        command = ["ping", "-n", "-c", "4", "-W", "2", "--", check["device_address"]]
     else:
         host = check["ssh_host"] or check["device_address"]
         port = str(check["ssh_port"] or 22)
@@ -136,15 +141,27 @@ def run_check(check):
                    "-o", "UserKnownHostsFile=/var/lib/network-monitor/.ssh/known_hosts", "-o", "GlobalKnownHostsFile=/dev/null",
                    "-p", port, f"{check['ssh_user']}@{host}", remote]
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=8)
+        result = subprocess.run(command, capture_output=True, text=True, timeout=12)
         if check["check_type"] == "ping":
-            ok = result.returncode == 0
-            return ok, "Antwort erhalten" if ok else (result.stderr.strip() or "Ping fehlgeschlagen")
+            output = result.stdout + "\\n" + result.stderr
+            match = re.search(r"(?:round-trip|rtt) min/avg/max/(?:mdev|stddev) = ([0-9.]+)/([0-9.]+)/([0-9.]+)/", output)
+            avg_ms = float(match.group(2)) if match else None
+            max_ms = float(match.group(3)) if match else None
+            count_match = re.search(r"(\\d+) packets transmitted, (\\d+) (?:packets )?received", output)
+            replies = int(count_match.group(2)) if count_match else (4 if result.returncode == 0 else 0)
+            ok = result.returncode == 0 and replies > 0
+            if ok and avg_ms is not None and max_ms is not None:
+                message = f"Antworten: {replies}/4 · Ø {avg_ms:.2f} ms · Max. {max_ms:.2f} ms"
+            elif ok:
+                message = f"Antworten: {replies}/4"
+            else:
+                message = result.stderr.strip() or output.strip()[-300:] or "Ping fehlgeschlagen"
+            return ok, message, avg_ms, max_ms, replies
         state = result.stdout.strip()
         ok = result.returncode == 0 and state == "active"
-        return ok, f"systemd: {state or result.stderr.strip() or 'keine Antwort'}"
+        return ok, f"systemd: {state or result.stderr.strip() or 'keine Antwort'}", None, None, None
     except (subprocess.TimeoutExpired, OSError) as exc:
-        return False, str(exc)
+        return False, str(exc), None, None, None
 
 
 def record_event(check, device_name, state, message):
@@ -164,7 +181,7 @@ def check_lock(check_id):
 
 def execute_and_record_check(conn, check):
     """Führt eine Prüfung aus und aktualisiert Status, Ereignisse und Telegram-Alarme."""
-    ok, message = run_check(check)
+    ok, message, ping_avg_ms, ping_max_ms, ping_count = run_check(check)
     previous = check["last_status"]
     failures = 0 if ok else check["failures"] + 1
     status = "online" if ok else ("offline" if failures >= check["failure_threshold"] else "warning")
@@ -175,8 +192,9 @@ def execute_and_record_check(conn, check):
     if ok:
         incident = ""
     checked_at = now()
-    conn.execute("UPDATE checks SET last_status=?,last_message=?,last_checked=?,failures=?,incident_since=? WHERE id=?",
-                 (status, message, checked_at, failures, incident, check["id"]))
+    conn.execute("""UPDATE checks SET last_status=?,last_message=?,last_checked=?,failures=?,incident_since=?,
+                 ping_avg_ms=?,ping_max_ms=?,ping_count=? WHERE id=?""",
+                 (status, message, checked_at, failures, incident, ping_avg_ms, ping_max_ms, ping_count, check["id"]))
     if status == "offline" and previous != "offline":
         text = "\n".join(["🚨 STÖRUNG", f"Standort: {check['site_name']}", f"Gerät: {check['device_name']}", f"Prüfung: {check['name']}", f"Status: {message}", f"Seit: {incident}"])
         mid = telegram_send(text, [[{"text": "✓ Gesehen", "callback_data": f"ack:{check['id']}"},
@@ -282,7 +300,8 @@ def setting_from_worker(key):
 
 def dashboard_data():
     rows = db().execute("""SELECT s.id site_id,s.name site_name,d.id device_id,d.name device_name,d.address,d.device_type,
-       c.id check_id,c.name check_name,c.check_type,c.last_status,c.last_message,c.last_checked,c.enabled
+       c.id check_id,c.name check_name,c.check_type,c.last_status,c.last_message,c.last_checked,c.enabled,
+       c.ping_avg_ms,c.ping_max_ms,c.ping_count
        FROM sites s LEFT JOIN devices d ON d.site_id=s.id LEFT JOIN checks c ON c.device_id=d.id
        ORDER BY s.name,d.name,c.name""").fetchall()
     return rows
