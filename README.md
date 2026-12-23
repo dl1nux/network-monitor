@@ -550,7 +550,7 @@ Prüfe anschließend, ob der Dienst entfernt wurde:
 
 ```bash
 systemctl status network-monitor
-` ``
+```
 
 Die Meldung `Unit network-monitor.service could not be found` ist in diesem Fall erwartet.
 
@@ -580,7 +580,17 @@ Prüfe, ob der Benutzer noch existiert:
 id monitor
 ```
 
-Die Meldung, dass kein solcher Benutzer existiert, ist nach erfolgreicher Entfernung erwartet.
+Die Meldung, dass kein solcher Benutzer existiert, ist nach erfolgreicher Entfernung erwartet. Prüfe außerdem, ob noch eine gleichnamige Gruppe vorhanden ist:
+
+```bash
+getent group monitor
+```
+
+Nur wenn diese Gruppe noch existiert und von keinem anderen Konto oder Dienst verwendet wird, kannst du sie entfernen:
+
+```bash
+sudo groupdel monitor
+```
 
 #### SSH-Server nur bei Bedarf deinstallieren
 
