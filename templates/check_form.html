@@ -30,7 +30,7 @@
         </label>
         <p class="muted">Die beiden Versorgungseingänge werden über ihre RouterOS-Health-OIDs ausgelesen. PoE-Eingang wird bewusst nicht angeboten.</p>
         <label>Einheit (optional)<input name="snmp_unit" id="snmp_unit" value="{{ check.snmp_unit if check else '' }}" placeholder="V, °C, %, W …"></label>
-        <label>Mindestwert (optional)<input type="number" name="snmp_min_value" id="snmp_min_value" value="{{ check.snmp_min_value if check and check.snmp_min_value is not none else '20' if not editing else '' }}" step="0.1" placeholder="z. B. 20"></label>
+        <label>Mindestwert (optional)<input type="number" name="snmp_min_value" id="snmp_min_value" value="{{ check.snmp_min_value if check and check.snmp_min_value is not none else '' }}" step="0.1" placeholder="z. B. 20"></label>
         <p class="muted">Bei Spannungsprüfungen wird bei Unterschreitung des Mindestwerts eine Störung ausgelöst. Für RB5009-Versorgungseingänge ist 20 V voreingestellt.</p>
         <label>SNMPv3-Benutzername<input name="snmp_username" value="{{ check.snmp_username if check else '' }}" autocomplete="off"></label>
         <label>Authentifizierungsverfahren<select name="snmp_auth_protocol">
@@ -72,6 +72,8 @@
             if (!minimum.value) minimum.value = "20";
           }
         }
+        if (target.value === "1.3.6.1.4.1.14988.1.1.3.100.1.3.7201") sensor.value = "jack-voltage";
+        if (target.value === "1.3.6.1.4.1.14988.1.1.3.100.1.3.7202") sensor.value = "2pin-voltage";
         sensor.addEventListener("change", updateSensor);
         function updateTargetVisibility() {
           const isPing = type.value === "ping";
