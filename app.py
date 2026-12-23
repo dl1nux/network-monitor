@@ -825,6 +825,7 @@ def device_new():
             db().commit()
             if request.form.get("snmp_username", "").strip():
                 save_device_snmp_profile(device_id, request.form)
+                db().commit()
             return redirect(url_for("index"))
     selected_site_id = request.args.get("site_id", type=int)
     if selected_site_id not in {site["id"] for site in sites}:
