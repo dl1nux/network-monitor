@@ -377,7 +377,7 @@ def run_mikrotik_rssi_check(check):
         peer = next((p for p in peers if str(p.get('mac-address', '')).lower() == mac), None)
         if peer is None: return False, f'MikroTik WLAN: {mac} ist nicht registriert (Verbindung unterbrochen).', None, None, None
         raw = str(peer.get('signal-strength') or peer.get('signal') or '')
-        match = re.search(r'-?\\d+(?:\\.\\d+)?', raw)
+        match = re.search(r'-?\d+(?:\.\d+)?', raw)
         if not match: return False, 'MikroTik WLAN: Verbindung vorhanden, aber RSSI nicht verfügbar.', None, None, None
         rssi = float(match.group(0))
         op, limit = check['snmp_threshold_operator'], check['snmp_threshold_value']
