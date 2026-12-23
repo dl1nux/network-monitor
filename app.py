@@ -365,6 +365,8 @@ def ssh_setup_fingerprint(host, port):
     sock = socket.create_connection((host, port), timeout=7)
     transport = paramiko.Transport(sock)
     try:
+        transport.get_security_options().key_types = ("ssh-ed25519",)
+        transport.get_security_options().key_types = ("ssh-ed25519",)
         transport.start_client(timeout=7)
         key = transport.get_remote_server_key()
         digest = base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode("ascii").rstrip("=")
