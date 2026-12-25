@@ -112,10 +112,11 @@ def init_db():
             last_checked TEXT DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, incident_since TEXT DEFAULT '',
             alert_message_id INTEGER DEFAULT NULL, ping_avg_ms REAL, ping_max_ms REAL, ping_count INTEGER,
             snmp_username TEXT DEFAULT '', snmp_auth_encrypted TEXT DEFAULT '', snmp_priv_encrypted TEXT DEFAULT '',
-            snmp_unit TEXT DEFAULT '', snmp_auth_protocol TEXT DEFAULT 'SHA1', snmp_min_value REAL, snmp_threshold_operator TEXT DEFAULT '', snmp_threshold_value REAL)""")
+            snmp_unit TEXT DEFAULT '', snmp_auth_protocol TEXT DEFAULT 'SHA1', snmp_min_value REAL, snmp_threshold_operator TEXT DEFAULT '', snmp_threshold_value REAL,
+            email_enabled INTEGER NOT NULL DEFAULT 0, email_recipients TEXT DEFAULT '')""")
         conn.execute("""INSERT INTO checks_new SELECT id,device_id,name,check_type,target,ssh_host,ssh_user,ssh_port,
             interval_seconds,failure_threshold,enabled,last_status,last_message,last_checked,failures,incident_since,
-            alert_message_id,ping_avg_ms,ping_max_ms,ping_count,snmp_username,snmp_auth_encrypted,snmp_priv_encrypted,snmp_unit,snmp_auth_protocol,snmp_min_value,snmp_threshold_operator,snmp_threshold_value
+            alert_message_id,ping_avg_ms,ping_max_ms,ping_count,snmp_username,snmp_auth_encrypted,snmp_priv_encrypted,snmp_unit,snmp_auth_protocol,snmp_min_value,snmp_threshold_operator,snmp_threshold_value,email_enabled,email_recipients
             FROM checks""")
         conn.execute("DROP TABLE checks")
         conn.execute("ALTER TABLE checks_new RENAME TO checks")
