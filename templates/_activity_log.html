@@ -6,7 +6,7 @@
   <time class="activity-time local-time" datetime="{{ item.created_at }}">{{ item.created_at }}</time>
   <span class="activity-kind">{{ {'ping':'PING','systemd':'SYSTEMD','snmp':'SNMP','mikrotik_rssi':'RSSI'}.get(item.check_type,item.check_type|upper) }}</span>
   <span class="activity-description"><strong>{{ item.check_name }}</strong><small>{{ item.device_name }} · {{ item.site_name }}</small></span>
-  <span class="activity-state {{ item.state }}">{{ {'online':'ONLINE','warning':'WARNUNG','offline':'OFFLINE','unknown':'UNBEKANNT'}.get(item.state,item.state|upper) }}</span>
+  <span class="activity-state {{ check_status_class(item.check_type, item.state, item.message) }}">{{ check_status_label(item.check_type, item.state, item.message) }}</span>
   <span class="activity-message">{{ item.message }}</span>
 </div>
 {% endfor %}
