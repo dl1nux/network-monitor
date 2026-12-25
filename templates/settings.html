@@ -9,7 +9,26 @@
     <label>Channel ID<input name="telegram_chat_id" value="{{ chat }}" placeholder="-1001234567890"></label>
     <label>Erlaubte Telegram User IDs (kommagetrennt)<input name="telegram_allowed_users" value="{{ allowed }}" placeholder="123456789"></label>
     <button name="save" value="1">Speichern</button>
-    <button class="secondary" name="test_message" value="1">Testnachricht senden</button>
+    <button class="secondary" name="test_message" value="1">Telegram-Testnachricht senden</button>
+    <hr>
+    <h2>E-Mail-Benachrichtigung</h2>
+    <p>SMTP-Zugangsdaten für ausgehende Benachrichtigungen. Bei aktivierter E-Mail-Benachrichtigung einer Prüfung werden sowohl Störungen als auch Entwarnungen versendet.</p>
+    <label>SMTP-Server<input name="smtp_host" value="{{ smtp_host }}" placeholder="smtp.example.org"></label>
+    <label>SMTP-Port<input type="number" name="smtp_port" value="{{ smtp_port }}" min="1" max="65535"></label>
+    <label>Verschlüsselung
+      <select name="smtp_security">
+        <option value="starttls" {% if smtp_security == 'starttls' %}selected{% endif %}>STARTTLS (empfohlen, meist Port 587)</option>
+        <option value="ssl" {% if smtp_security == 'ssl' %}selected{% endif %}>SSL/TLS (meist Port 465)</option>
+        <option value="none" {% if smtp_security == 'none' %}selected{% endif %}>Keine (nur in vertrauenswürdigen Netzen)</option>
+      </select>
+    </label>
+    <label>SMTP-Benutzername (optional)<input name="smtp_username" value="{{ smtp_username }}" autocomplete="username"></label>
+    <label>SMTP-Passwort<input type="password" name="smtp_password" value="" autocomplete="new-password" placeholder="{{ 'Gespeichertes Passwort bleibt erhalten, wenn leer' if smtp_password_configured else 'Optional, falls der Server keine Anmeldung verlangt' }}"></label>
+    <label>Absenderadresse<input type="email" name="smtp_sender" value="{{ smtp_sender }}" placeholder="monitor@example.org"></label>
+    <label>Zentrale Empfängeradresse<input type="email" name="email_central_recipient" value="{{ email_central_recipient }}" placeholder="admin@example.org"></label>
+    <p class="muted">Diese zentrale Adresse wird bei jeder Prüfung zusätzlich zu den individuell eingetragenen Empfängern benachrichtigt. Mehrere individuelle Empfänger können direkt in jeder Prüfung hinterlegt werden.</p>
+    <label>Test-Empfängeradresse<input type="email" name="email_test_recipient" placeholder="deine-adresse@example.org"></label>
+    <button class="secondary" type="submit" name="test_email" value="1">E-Mail-Test senden</button>
     <hr>
     <h2>Farbeinstellungen</h2>
     <p>Hier kannst du Akzentfarben, Seitenhintergrund und Boxenhintergründe unabhängig voneinander einstellen. Die Statusfarben für Online, Warnung und Offline bleiben unverändert.</p>
