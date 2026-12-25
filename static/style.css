@@ -107,3 +107,23 @@ body{background:var(--page-bg,var(--bg))}
 .site-summary{background:var(--box-bg,#172438)!important}
 .device-compact{background:var(--box-bg,#172438)!important}
 .device-summary{background:color-mix(in srgb,var(--accent) 22%,var(--box-bg,#172438))!important}
+
+
+/* Responsives Navigationsmenü */
+.menu-toggle{display:none;align-items:center;justify-content:center;flex-direction:column;gap:5px;width:44px;height:40px;padding:8px;background:transparent;border:1px solid var(--line);color:var(--text)}
+.menu-toggle span{display:block;width:21px;height:2px;background:currentColor;border-radius:2px}
+.header-menu{display:flex;align-items:center;gap:22px;flex:1;min-width:0}
+.header-menu nav{flex:1}
+.header-menu form{margin:0}
+.header-menu form button{margin:0}
+@media(max-width:650px){
+  header{justify-content:space-between;gap:12px;padding:12px 16px}
+  .brand{font-size:18px}
+  .menu-toggle{display:flex;margin-left:auto}
+  .header-menu{display:none;flex-basis:100%;width:100%;flex-direction:column;align-items:stretch;gap:12px;padding:10px 0 4px}
+  .header-menu.is-open{display:flex}
+  .header-menu nav{display:flex;flex-direction:column;align-items:stretch;gap:0;width:100%}
+  .header-menu nav a{display:block;padding:11px 8px;border-top:1px solid var(--line);font-size:16px}
+  .header-menu form{border-top:1px solid var(--line);padding:8px}
+  .header-menu form button{padding:8px 0}
+}
