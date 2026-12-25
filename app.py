@@ -1239,8 +1239,8 @@ def check_new():
                 db().execute("""UPDATE checks SET snmp_username=?,snmp_auth_encrypted=?,snmp_priv_encrypted=?,snmp_auth_protocol=?
                     WHERE device_id=? AND check_type='snmp'""", (snmp_user, auth_enc, priv_enc, snmp_auth_protocol, device_id))
             db().execute("""INSERT INTO checks(device_id,name,check_type,target,ssh_host,ssh_user,ssh_port,interval_seconds,failure_threshold,
-                            snmp_username,snmp_auth_encrypted,snmp_priv_encrypted,snmp_unit,snmp_auth_protocol,snmp_min_value,snmp_threshold_operator,snmp_threshold_value)
-              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                            snmp_username,snmp_auth_encrypted,snmp_priv_encrypted,snmp_unit,snmp_auth_protocol,snmp_min_value,snmp_threshold_operator,snmp_threshold_value,email_enabled,email_recipients)
+              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
               (device_id, name, kind, target,
                request.form.get("ssh_host", "").strip(), request.form.get("ssh_user", "").strip(),
                int(request.form.get("ssh_port", 22)), max(10, int(request.form.get("interval_seconds", 300))),
@@ -1249,7 +1249,8 @@ def check_new():
                priv_enc if kind == "snmp" else "",
                snmp_unit if kind == "snmp" else "", snmp_auth_protocol if kind == "snmp" else "SHA1",
                None, snmp_threshold_operator if kind in ("snmp", "mikrotik_rssi") else "",
-               (float(snmp_threshold_value) if kind in ("snmp", "mikrotik_rssi") and snmp_threshold_value else None)))
+               (float(snmp_threshold_value) if kind in ("snmp", "mikrotik_rssi") and snmp_threshold_value else None),
+               1 if request.form.get("email_enabled") else 0, request.form.get("email_recipients", "").strip()))
             db().commit()
             return redirect(url_for("index"))
     selected_device_id = request.args.get("device_id", type=int)
@@ -1309,13 +1310,14 @@ def check_edit(check_id):
                 db().execute("""UPDATE checks SET snmp_username=?,snmp_auth_encrypted=?,snmp_priv_encrypted=?,snmp_auth_protocol=?
                     WHERE device_id=? AND check_type='snmp'""", (snmp_user, auth_enc, priv_enc, snmp_auth_protocol, device_id))
             db().execute("""UPDATE checks SET device_id=?,name=?,check_type=?,target=?,ssh_host=?,ssh_user=?,ssh_port=?,
-                         interval_seconds=?,failure_threshold=?,snmp_username=?,snmp_auth_encrypted=?,snmp_priv_encrypted=?,snmp_unit=?,snmp_auth_protocol=?,snmp_min_value=?,snmp_threshold_operator=?,snmp_threshold_value=? WHERE id=?""",
+                         interval_seconds=?,failure_threshold=?,snmp_username=?,snmp_auth_encrypted=?,snmp_priv_encrypted=?,snmp_unit=?,snmp_auth_protocol=?,snmp_min_value=?,snmp_threshold_operator=?,snmp_threshold_value=?,email_enabled=?,email_recipients=? WHERE id=?""",
                          (device_id, name, kind, target, request.form.get("ssh_host", "").strip(),
                           request.form.get("ssh_user", "").strip(), ssh_port, interval, threshold,
                           snmp_user if kind == "snmp" else "", auth_enc if kind == "snmp" else "",
                           priv_enc if kind == "snmp" else "", snmp_unit if kind == "snmp" else "", snmp_auth_protocol if kind == "snmp" else "SHA1",
                           None, snmp_threshold_operator if kind in ("snmp", "mikrotik_rssi") else "",
-                          (float(snmp_threshold_value) if kind in ("snmp", "mikrotik_rssi") and snmp_threshold_value else None), check_id))
+                          (float(snmp_threshold_value) if kind in ("snmp", "mikrotik_rssi") and snmp_threshold_value else None),
+                          1 if request.form.get("email_enabled") else 0, request.form.get("email_recipients", "").strip(), check_id))
             db().commit()
             flash("Prüfung wurde aktualisiert.", "success")
             return redirect(url_for("index"))
