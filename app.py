@@ -92,6 +92,9 @@ def init_db():
     CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, check_id INTEGER, device_name TEXT NOT NULL, check_name TEXT NOT NULL, state TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS activity_log(id INTEGER PRIMARY KEY, check_id INTEGER, check_type TEXT NOT NULL, site_name TEXT NOT NULL, device_name TEXT NOT NULL, check_name TEXT NOT NULL, state TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL);
     """)
+    event_columns = {row[1] for row in conn.execute("PRAGMA table_info(events)")}
+    if "check_type" not in event_columns:
+        conn.execute("ALTER TABLE events ADD COLUMN check_type TEXT NOT NULL DEFAULT 'ping'")
     columns = {row[1] for row in conn.execute("PRAGMA table_info(checks)")}
     for name, sql_type in (("ping_avg_ms", "REAL"), ("ping_max_ms", "REAL"), ("ping_count", "INTEGER"),
                            ("snmp_username", "TEXT DEFAULT ''"), ("snmp_auth_encrypted", "TEXT DEFAULT ''"),
@@ -406,6 +409,32 @@ def run_mikrotik_rssi_check(check):
         return True, f"MikroTik WLAN: {rssi:g} dBm · {peer_label}{peer.get('interface', '')} · {mac}", None, None, None
     except Exception as exc: return False, f'MikroTik API: {str(exc)[:200]}', None, None, None
 
+
+def check_status_label(check_type, status, message=""):
+    if not status or status == "unknown":
+        return "Unbekannt"
+    if check_type == "systemd":
+        return "Aktiv" if status == "online" else "Nicht aktiv"
+    if check_type == "snmp":
+        return "OK" if status == "online" else "Fehler"
+    if check_type == "mikrotik_rssi":
+        if status == "online":
+            return "Verbunden"
+        if "unterschreitet" in (message or "").lower():
+            return "Signal schwach"
+        return "Nicht Verbunden"
+    return {"online": "Online", "offline": "Offline", "warning": "Warnung"}.get(status, "Unbekannt")
+
+
+def check_status_class(check_type, status, message=""):
+    if check_type == "mikrotik_rssi" and status != "online" and "unterschreitet" in (message or "").lower():
+        return "warning"
+    return status or "unknown"
+
+
+app.jinja_env.globals["check_status_label"] = check_status_label
+app.jinja_env.globals["check_status_class"] = check_status_class
+
 def run_check(check):
     if check['check_type'] == 'mikrotik_rssi': return run_mikrotik_rssi_check(check)
     if check["check_type"] == "snmp":
@@ -448,7 +477,7 @@ def run_check(check):
 
 
 def record_event(check, device_name, state, message):
-    db().execute("INSERT INTO events(check_id,device_name,check_name,state,message,created_at) VALUES(?,?,?,?,?,?)",
+    db().execute("INSERT INTO events(check_id,device_name,check_name,state,message,created_at,check_type) VALUES(?,?,?,?,?,?,?)",
                  (check["id"], device_name, check["name"], state, message, now()))
     db().commit()
 
@@ -540,13 +569,13 @@ def execute_and_record_check(conn, check):
                                     {"text": "Jetzt prüfen", "callback_data": f"check:{check['id']}"}]])
         conn.execute("UPDATE checks SET alert_message_id=? WHERE id=?", (mid, check["id"]))
         conn.execute("INSERT INTO events(check_id,device_name,check_name,state,message,created_at) VALUES(?,?,?,?,?,?)",
-                     (check["id"], check["device_name"], check["name"], "offline", message, checked_at))
+                     (check["id"], check["device_name"], check["name"], "offline", message, checked_at, check["check_type"]))
     elif ok and previous == "offline":
         text = "\n".join(["✅ ENTWARNUNG", f"Standort: {check['site_name']}", f"Gerät: {check['device_name']}", f"Prüfung: {check['name']}", "Wieder erreichbar.", f"Ausfall seit: {previous_incident or 'unbekannt'}"])
         telegram_send(text)
         notify_check_by_email(check, "[Network Monitor] ENTWARNUNG: " + check["name"], text)
         conn.execute("INSERT INTO events(check_id,device_name,check_name,state,message,created_at) VALUES(?,?,?,?,?,?)",
-                     (check["id"], check["device_name"], check["name"], "online", message, checked_at))
+                     (check["id"], check["device_name"], check["name"], "online", message, checked_at, check["check_type"]))
     conn.commit()
     return status, message
 
