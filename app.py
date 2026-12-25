@@ -463,7 +463,7 @@ def check_lock(check_id):
 
 
 def email_recipients_from_text(value):
-    return list(dict.fromkeys(address for _, address in getaddresses([value or ""]) if re.fullmatch(r"[^\\s@,;]+@[^\\s@,;]+\\.[^\\s@,;]+", address)))
+    return list(dict.fromkeys(address for _, address in getaddresses([value or ""]) if re.fullmatch(r"[^\s@,;]+@[^\s@,;]+\\.[^\s@,;]+", address)))
 
 
 def send_email(subject, body, recipients):
