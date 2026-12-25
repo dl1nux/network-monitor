@@ -60,6 +60,11 @@
       <label>SSH-Port<input type="number" name="ssh_port" value="{{ check.ssh_port if check else 22 }}" min="1" max="65535"></label>
       <label>Prüfintervall (Sekunden)<input type="number" name="interval_seconds" value="{{ check.interval_seconds if check else 300 }}" min="10" max="86400" required></label>
       <label>Fehlversuche bis Alarm<input type="number" name="failure_threshold" value="{{ check.failure_threshold if check else 3 }}" min="1"></label>
+      <hr>
+      <h3>E-Mail-Benachrichtigung</h3>
+      <label class="checkbox-label"><input type="checkbox" name="email_enabled" value="1" {% if check and check.email_enabled %}checked{% endif %}> Bei Störung und Entwarnung zusätzlich per E-Mail benachrichtigen</label>
+      <label>Zusätzliche E-Mail-Empfänger (kommagetrennt)<textarea name="email_recipients" rows="2" placeholder="name@example.org, admin@example.org">{{ check.email_recipients if check else '' }}</textarea></label>
+      <p class="muted">Die zentrale Empfängeradresse aus den Einstellungen wird immer zusätzlich berücksichtigt. Diese Empfänger gelten nur für diese Prüfung.</p>
       <div class="form-actions">
         <button type="submit">{{ 'Änderungen speichern' if editing else 'Prüfung speichern' }}</button>
         <a class="button secondary" href="{{ url_for('index') }}">Abbrechen</a>
