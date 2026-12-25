@@ -195,6 +195,28 @@ Trage dort keine Kanal-ID und keinen Telegram-Benutzernamen ein. Nur freigegeben
 - Network Monitor speichert den Bot-Token in der lokalen Anwendungsdatenbank. Beschränke den Zugriff auf den Rechner und dessen Sicherungen.
 - Gib den Bot-Token niemals an Dritte weiter. Falls er offengelegt wird, widerrufe ihn über BotFather und hinterlege den neuen Token in Network Monitor.
 
+## Optionale E-Mail-Benachrichtigung
+
+Zusätzlich zu Telegram kann jede Prüfung bei einer Störung und bei der anschließenden Entwarnung E-Mails versenden. Die Funktion wird pro Prüfung aktiviert; ohne aktivierte Auswahl werden keine E-Mails für diese Prüfung versendet.
+
+### SMTP in den Einstellungen konfigurieren
+
+Unter **Einstellungen → E-Mail-Benachrichtigung** folgende Angaben eintragen:
+
+- **SMTP-Server und Port** des Mailanbieters.
+- **Verschlüsselung:** vorzugsweise STARTTLS (meist Port 587) oder SSL/TLS (meist Port 465).
+- **Benutzername und Passwort**, sofern der SMTP-Server eine Anmeldung verlangt. Das Passwort wird verschlüsselt gespeichert; ein leeres Passwortfeld beim späteren Speichern lässt das bisherige Passwort bestehen.
+- **Absenderadresse**, die als Absender der Meldungen verwendet wird.
+- **Zentrale Empfängeradresse**, die zusätzlich zu allen prüfungsspezifischen Empfängern benachrichtigt wird.
+
+Eine Test-Empfängeradresse eintragen und **E-Mail-Test senden** wählen. Die SMTP-Einstellungen werden dabei gespeichert und eine Testnachricht versendet. Bei Fehlern werden Details im Einstellungsdialog angezeigt; zusätzlich stehen technische Hinweise im Dienstprotokoll.
+
+### E-Mail pro Prüfung aktivieren
+
+Beim Anlegen oder Bearbeiten einer Prüfung die Option **Bei Störung und Entwarnung zusätzlich per E-Mail benachrichtigen** aktivieren. Optional können mehrere zusätzliche Empfänger kommasepariert eingetragen werden. Die zentrale Empfängeradresse aus den Einstellungen wird immer hinzugefügt. Doppelte Adressen werden nur einmal angeschrieben.
+
+E-Mails werden bei einem neu erkannten **Offline-Status** (nach Erreichen der eingestellten Anzahl von Fehlversuchen) und bei der Rückkehr zu **Online** versendet. Der vorübergehende Status **Warnung** löst noch keine E-Mail aus. Telegram bleibt davon unabhängig und funktioniert wie bisher.
+
 ## Standorte, Geräte und Prüfungen anlegen
 
 Die Überwachungsstruktur lautet **Standort → Gerät → eine oder mehrere Prüfungen**. Lege zuerst einen Standort an, füge darunter Geräte mit Name, IP-Adresse oder Hostnamen hinzu und erstelle anschließend die gewünschten Prüfungen. Für jedes Gerät können mehrere Prüfarten parallel laufen.
