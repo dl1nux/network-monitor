@@ -2,10 +2,32 @@
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Network Monitor</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
 <body style="--accent: {{ accent_color|default('#3984d6') }}; --ui-accent: {{ ui_color|default('#3984d6') }}; --page-bg: {{ background_color|default('#0b1220') }}; --box-bg: {{ box_background_color|default('#172438') }}"><header><a class="brand" href="{{ url_for('index') }}">◈ Network Monitor</a>
-{% if current_user %}<nav><a href="{{ url_for('index') }}">Übersicht</a><a href="{{ url_for('events') }}">Ereignisse</a><a href="{{ url_for('settings') }}">Einstellungen</a><a href="{{ url_for('ssh_setup') }}">SSH-Einrichtung</a><a href="{{ url_for('backup') }}">Backup / Import</a><a href="{{ url_for('update') }}">Aktualisierung</a></nav>
-<form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="link">Abmelden · {{ current_user }}</button></form>{% endif %}</header>
+{% if current_user %}
+<button class="menu-toggle" type="button" aria-expanded="false" aria-controls="header-menu" aria-label="Menü öffnen"><span></span><span></span><span></span></button>
+<div class="header-menu" id="header-menu">
+<nav><a href="{{ url_for('index') }}">Übersicht</a><a href="{{ url_for('events') }}">Ereignisse</a><a href="{{ url_for('settings') }}">Einstellungen</a><a href="{{ url_for('ssh_setup') }}">SSH-Einrichtung</a><a href="{{ url_for('backup') }}">Backup / Import</a><a href="{{ url_for('update') }}">Aktualisierung</a></nav>
+<form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="link">Abmelden · {{ current_user }}</button></form>
+</div>{% endif %}</header>
 <main>{% for category,message in get_flashed_messages(with_categories=true) %}<div class="flash {{ category }}">{{ message }}</div>{% endfor %}{% block content %}{% endblock %}</main>
 <script>
+  // Mobiles Navigationsmenü
+  (() => {
+    const toggle = document.querySelector(".menu-toggle");
+    const menu = document.getElementById("header-menu");
+    if (!toggle || !menu) return;
+    toggle.addEventListener("click", () => {
+      const open = toggle.getAttribute("aria-expanded") !== "true";
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.setAttribute("aria-label", open ? "Menü schließen" : "Menü öffnen");
+      menu.classList.toggle("is-open", open);
+    });
+    menu.querySelectorAll("a").forEach((link) => link.addEventListener("click", () => {
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.setAttribute("aria-label", "Menü öffnen");
+      menu.classList.remove("is-open");
+    }));
+  })();
+
   // Einheitliche Anzeige aller UTC-Zeitstempel in der lokalen Browser-Zeitzone.
   (() => {
     const formatter = new Intl.DateTimeFormat("de-DE", {
