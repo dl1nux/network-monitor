@@ -127,3 +127,10 @@ body{background:var(--page-bg,var(--bg))}
   .header-menu form{border-top:1px solid var(--line);padding:8px}
   .header-menu form button{padding:8px 0}
 }
+
+
+/* Deutlich sichtbare, linksbündige E-Mail-Option im Prüfungsformular */
+.email-notify-option{display:flex;justify-content:flex-start;align-items:center;width:100%;margin:12px 0 16px;padding:12px 14px;background:color-mix(in srgb,var(--ui-accent) 10%,var(--panel));border:1px solid color-mix(in srgb,var(--ui-accent) 55%,var(--line));border-radius:8px}
+form label.email-notify-label{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:12px;width:100%;margin:0;color:var(--text);font-weight:650;cursor:pointer;text-align:left}
+form label.email-notify-label input[type="checkbox"]{display:block;flex:0 0 22px;width:22px;height:22px;min-width:22px;margin:0;padding:0;accent-color:var(--ui-accent);cursor:pointer}
+.email-notify-label span{display:block;text-align:left}
