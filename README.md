@@ -217,6 +217,33 @@ Beim Anlegen oder Bearbeiten einer Prüfung die Option **Bei Störung und Entwar
 
 E-Mails werden bei einem neu erkannten **Offline-Status** (nach Erreichen der eingestellten Anzahl von Fehlversuchen) und bei der Rückkehr zu **Online** versendet. Der vorübergehende Status **Warnung** löst noch keine E-Mail aus. Telegram bleibt davon unabhängig und funktioniert wie bisher.
 
+## Weitere Funktionen der Weboberfläche
+
+Neben den Prüfungen und Benachrichtigungen enthält die Weboberfläche weitere Verwaltungsfunktionen:
+
+- **Dashboard:** Live-Aktualisierung des Aktivitätsbereichs im 10-Sekunden-Takt, Suche über Standort, Gerät, Adresse und Prüfungsname sowie Filter nach Status und Prüfart. Prüfungen können direkt manuell gestartet, aktiviert/deaktiviert oder bearbeitet und gelöscht werden.
+- **Ereignisprotokoll:** Die letzten 200 Statusereignisse werden mit Zeitstempel, Prüfungsart, Gerät, Prüfung und Meldung angezeigt.
+- **Individuelle Oberfläche:** Akzentfarbe für Standort-/Geräteboxen, allgemeine Akzentfarbe, Seitenhintergrund und Boxenhintergrund lassen sich getrennt einstellen. Vordefinierte Farbpaletten und ein Zurücksetzen auf Standardwerte sind vorhanden.
+- **MikroTik-API-Test:** Der API-Zugang eines Geräts kann in den Geräteeinstellungen geprüft werden. Der Test zeigt erreichbare WLAN-Gegenstellen.
+- **SSH-Einrichtungsassistent:** Der Assistent ermittelt zunächst den SSH-Host-Fingerabdruck. Erst nach manueller Prüfung und Bestätigung wird der Monitoring-Benutzer `monitor` auf dem Zielgerät eingerichtet und der Schlüsselzugriff getestet. Die Passworteingabe ist nur über HTTPS oder einen lokalen SSH-Tunnel freigeschaltet.
+- **Software-Update:** Unter **Software aktualisieren** kann die installierte Version mit dem GitHub-Branch `main` verglichen und ein Update gestartet werden. Vorhandene lokale Änderungen im Installationsverzeichnis verhindern das Update. Vor dem Aktualisieren wird – sofern möglich – eine SQLite-Datenbanksicherung erstellt; anschließend startet der Dienst neu.
+
+## Backups und Import
+
+Unter **Backup / Import** können die Definitionen als JSON exportiert und später selektiv importiert werden. Der Export enthält Standorte, Geräte und Prüfungsdefinitionen, aber **keine Zugangsdaten, Telegram-Tokens, Benutzerkonten oder Ereignisse**.
+
+Beim Import lassen sich Standorte, Geräte und Prüfungen einzeln auswählen. Die Hierarchie muss erhalten bleiben: Ein Gerät wird nur importiert, wenn sein Standort gewählt ist; eine Prüfung nur, wenn das zugehörige Gerät ausgewählt ist. Importierte Einträge werden neu angelegt und überschreiben keine vorhandenen Definitionen.
+
+**Wichtig:** Zugangsdaten müssen nach einem Import separat neu hinterlegt werden. Das betrifft insbesondere SNMPv3-Profile und MikroTik-API-Zugangsdaten. Die Export-/Importfunktion ist daher ein Definitions-Backup und kein vollständiges System- oder Datenbank-Backup.
+
+## Sicherheit und Betrieb – ergänzende Hinweise
+
+- Die Passwörter für SMTP, SNMPv3 und MikroTik-API werden verschlüsselt gespeichert. Der dafür verwendete geheime Anwendungsschlüssel bzw. die Schlüsseldatei muss zusammen mit der Datenbank geschützt und bei einem Systemumzug erhalten bleiben.
+- Der SMTP-Test versendet eine echte Testnachricht. Die SMTP-Einstellungen werden dabei gespeichert.
+- Ein leeres SMTP-Passwortfeld beim späteren Speichern bedeutet: vorhandenes Passwort beibehalten. Soll ein SMTP-Passwort geändert werden, muss ein neues eingegeben werden.
+- Für den SSH-Einrichtungsassistenten und die Weboberfläche sollten keine unverschlüsselten Verbindungen über nicht vertrauenswürdige Netze verwendet werden. Nutze HTTPS über einen Reverse Proxy oder einen SSH-Tunnel.
+- Das automatische Software-Update setzt eine Installation aus dem GitHub-Repository voraus und kann nicht über lokale, nicht committete Änderungen hinweg aktualisieren.
+
 ## Standorte, Geräte und Prüfungen anlegen
 
 Die Überwachungsstruktur lautet **Standort → Gerät → eine oder mehrere Prüfungen**. Lege zuerst einen Standort an, füge darunter Geräte mit Name, IP-Adresse oder Hostnamen hinzu und erstelle anschließend die gewünschten Prüfungen. Für jedes Gerät können mehrere Prüfarten parallel laufen.
