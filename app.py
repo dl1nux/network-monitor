@@ -6,6 +6,9 @@ import hashlib
 import ipaddress
 import json
 import os
+import smtplib
+from email.message import EmailMessage
+from email.utils import getaddresses
 import re
 import socket
 import ssl
@@ -92,7 +95,7 @@ def init_db():
     columns = {row[1] for row in conn.execute("PRAGMA table_info(checks)")}
     for name, sql_type in (("ping_avg_ms", "REAL"), ("ping_max_ms", "REAL"), ("ping_count", "INTEGER"),
                            ("snmp_username", "TEXT DEFAULT ''"), ("snmp_auth_encrypted", "TEXT DEFAULT ''"),
-                           ("snmp_priv_encrypted", "TEXT DEFAULT ''"), ("snmp_unit", "TEXT DEFAULT ''"), ("snmp_auth_protocol", "TEXT DEFAULT 'SHA1'"), ("snmp_min_value", "REAL"), ("snmp_threshold_operator", "TEXT DEFAULT ''"), ("snmp_threshold_value", "REAL")):
+                           ("snmp_priv_encrypted", "TEXT DEFAULT ''"), ("snmp_unit", "TEXT DEFAULT ''"), ("snmp_auth_protocol", "TEXT DEFAULT 'SHA1'"), ("snmp_min_value", "REAL"), ("snmp_threshold_operator", "TEXT DEFAULT ''"), ("snmp_threshold_value", "REAL"), ("email_enabled", "INTEGER NOT NULL DEFAULT 0"), ("email_recipients", "TEXT DEFAULT '')):
         if name not in columns:
             conn.execute(f"ALTER TABLE checks ADD COLUMN {name} {sql_type}")
     # Alte SQLite-Tabellen hatten einen CHECK-Constraint nur für ping/systemd.
@@ -458,6 +461,56 @@ def check_lock(check_id):
         return check_locks.setdefault(check_id, threading.Lock())
 
 
+
+def email_recipients_from_text(value):
+    return list(dict.fromkeys(address for _, address in getaddresses([value or ""]) if re.fullmatch(r"[^\\s@,;]+@[^\\s@,;]+\\.[^\\s@,;]+", address)))
+
+
+def send_email(subject, body, recipients):
+    recipients = list(dict.fromkeys(recipients))
+    if not recipients:
+        return False, "Keine gültigen E-Mail-Empfänger konfiguriert."
+    host = setting("smtp_host").strip()
+    sender = setting("smtp_sender").strip()
+    if not host or not sender:
+        return False, "SMTP-Server und Absenderadresse müssen in den Einstellungen hinterlegt sein."
+    try:
+        port = int(setting("smtp_port", "587") or 587)
+        security = setting("smtp_security", "starttls")
+        message = EmailMessage()
+        message["Subject"] = subject
+        message["From"] = sender
+        message["To"] = ", ".join(recipients)
+        message.set_content(body)
+        server = smtplib.SMTP_SSL(host, port, timeout=15, context=ssl.create_default_context()) if security == "ssl" else smtplib.SMTP(host, port, timeout=15)
+        with server:
+            server.ehlo()
+            if security == "starttls":
+                server.starttls(context=ssl.create_default_context())
+                server.ehlo()
+            username = setting("smtp_username").strip()
+            password = decrypt_snmp_secret(setting("smtp_password_encrypted")) if setting("smtp_password_encrypted") else ""
+            if username:
+                server.login(username, password)
+            server.send_message(message)
+        return True, f"E-Mail an {len(recipients)} Empfänger versendet."
+    except Exception as exc:
+        app.logger.warning("E-Mail-Versand fehlgeschlagen: %s", exc)
+        return False, str(exc)[:240]
+
+
+def notify_check_by_email(check, subject, body):
+    if not check["email_enabled"]:
+        return
+    recipients = email_recipients_from_text(setting("email_central_recipient")) + email_recipients_from_text(check["email_recipients"])
+    if not recipients:
+        app.logger.warning("E-Mail für Prüfung %s aktiviert, aber keine Empfänger konfiguriert", check["id"])
+        return
+    ok, detail = send_email(subject, body, recipients)
+    if not ok:
+        app.logger.warning("E-Mail für Prüfung %s fehlgeschlagen: %s", check["id"], detail)
+
+
 def execute_and_record_check(conn, check):
     """Führt eine Prüfung aus und aktualisiert Status, Ereignisse und Telegram-Alarme."""
     ok, message, ping_avg_ms, ping_max_ms, ping_count = run_check(check)
@@ -481,6 +534,7 @@ def execute_and_record_check(conn, check):
     conn.execute("DELETE FROM activity_log WHERE id NOT IN (SELECT id FROM activity_log ORDER BY id DESC LIMIT 500)")
     if status == "offline" and previous != "offline":
         text = "\n".join(["🚨 STÖRUNG", f"Standort: {check['site_name']}", f"Gerät: {check['device_name']}", f"Prüfung: {check['name']}", f"Status: {message}", f"Seit: {incident}"])
+        notify_check_by_email(check, "[Network Monitor] STÖRUNG: " + check["name"], text)
         mid = telegram_send(text, [[{"text": "✓ Gesehen", "callback_data": f"ack:{check['id']}"},
                                     {"text": "Jetzt prüfen", "callback_data": f"check:{check['id']}"}]])
         conn.execute("UPDATE checks SET alert_message_id=? WHERE id=?", (mid, check["id"]))
@@ -489,6 +543,7 @@ def execute_and_record_check(conn, check):
     elif ok and previous == "offline":
         text = "\n".join(["✅ ENTWARNUNG", f"Standort: {check['site_name']}", f"Gerät: {check['device_name']}", f"Prüfung: {check['name']}", "Wieder erreichbar.", f"Ausfall seit: {previous_incident or 'unbekannt'}"])
         telegram_send(text)
+        notify_check_by_email(check, "[Network Monitor] ENTWARNUNG: " + check["name"], text)
         conn.execute("INSERT INTO events(check_id,device_name,check_name,state,message,created_at) VALUES(?,?,?,?,?,?)",
                      (check["id"], check["device_name"], check["name"], "online", message, checked_at))
     conn.commit()
