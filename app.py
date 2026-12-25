@@ -1715,7 +1715,7 @@ def api_status():
 @app.get("/events")
 @logged_in
 def events():
-    rows = db().execute("SELECT * FROM events ORDER BY id DESC LIMIT 200").fetchall()
+    rows = db().execute("SELECT e.*,COALESCE(c.check_type,e.check_type,'ping') AS check_type FROM events e LEFT JOIN checks c ON c.id=e.check_id ORDER BY e.id DESC LIMIT 200").fetchall()
     return render_template("events.html", rows=rows)
 
 
