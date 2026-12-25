@@ -403,7 +403,8 @@ def run_mikrotik_rssi_check(check):
         rssi = float(match.group(0))
         op, limit = check['snmp_threshold_operator'], check['snmp_threshold_value']
         if limit is not None and op in ('<', '>') and ((op == '<' and rssi < float(limit)) or (op == '>' and rssi > float(limit))):
-            return False, f'MikroTik WLAN: RSSI {rssi:g} dBm unterschreitet/überschreitet Grenzwert {float(limit):g} dBm.', None, None, None
+            direction = "unterschreitet" if op == "<" else "überschreitet"
+            return False, f'MikroTik WLAN: RSSI {rssi:g} dBm {direction} Grenzwert {float(limit):g} dBm.', None, None, None
         radio_name = str(peer.get('radio-name') or peer.get('radio_name') or '').strip()
         peer_label = f"{radio_name} · " if radio_name else ""
         return True, f"MikroTik WLAN: {rssi:g} dBm · {peer_label}{peer.get('interface', '')} · {mac}", None, None, None
