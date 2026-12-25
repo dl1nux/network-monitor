@@ -1386,7 +1386,7 @@ def check_run_now(check_id):
         return redirect(url_for("index"))
     try:
         status, message = execute_and_record_check(db(), check)
-        flash(f"Sofortprüfung abgeschlossen: {status.upper()} – {message}", "success" if status == "online" else "error")
+        flash(f"Sofortprüfung abgeschlossen: {check_status_label(check['check_type'], status, message)} – {message}", "success" if status == "online" else "error")
     except Exception:
         app.logger.exception("Manuelle Prüfung %s fehlgeschlagen", check_id)
         flash("Die Sofortprüfung ist fehlgeschlagen. Details stehen im Dienstprotokoll.", "error")
