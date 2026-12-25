@@ -95,7 +95,7 @@ def init_db():
     columns = {row[1] for row in conn.execute("PRAGMA table_info(checks)")}
     for name, sql_type in (("ping_avg_ms", "REAL"), ("ping_max_ms", "REAL"), ("ping_count", "INTEGER"),
                            ("snmp_username", "TEXT DEFAULT ''"), ("snmp_auth_encrypted", "TEXT DEFAULT ''"),
-                           ("snmp_priv_encrypted", "TEXT DEFAULT ''"), ("snmp_unit", "TEXT DEFAULT ''"), ("snmp_auth_protocol", "TEXT DEFAULT 'SHA1'"), ("snmp_min_value", "REAL"), ("snmp_threshold_operator", "TEXT DEFAULT ''"), ("snmp_threshold_value", "REAL"), ("email_enabled", "INTEGER NOT NULL DEFAULT 0"), ("email_recipients", "TEXT DEFAULT '')):
+                           ("snmp_priv_encrypted", "TEXT DEFAULT ''"), ("snmp_unit", "TEXT DEFAULT ''"), ("snmp_auth_protocol", "TEXT DEFAULT 'SHA1'"), ("snmp_min_value", "REAL"), ("snmp_threshold_operator", "TEXT DEFAULT ''"), ("snmp_threshold_value", "REAL"), ("email_enabled", "INTEGER NOT NULL DEFAULT 0"), ("email_recipients", "TEXT DEFAULT ''")):
         if name not in columns:
             conn.execute(f"ALTER TABLE checks ADD COLUMN {name} {sql_type}")
     # Alte SQLite-Tabellen hatten einen CHECK-Constraint nur für ping/systemd.
@@ -1386,8 +1386,19 @@ def settings():
                 set_setting(key, value)
             flash("Alle Farbeinstellungen wurden auf die Standardwerte zurückgesetzt.", "success")
             return redirect(url_for("settings"))
-        for key in ("telegram_token", "telegram_chat_id", "telegram_allowed_users"):
+        for key in ("telegram_token", "telegram_chat_id", "telegram_allowed_users", "smtp_host", "smtp_port", "smtp_username", "smtp_security", "smtp_sender", "email_central_recipient"):
             set_setting(key, request.form.get(key, "").strip())
+        smtp_password = request.form.get("smtp_password", "")
+        if smtp_password:
+            set_setting("smtp_password_encrypted", encrypt_snmp_secret(smtp_password))
+        if request.form.get("test_email"):
+            test_recipient = email_recipients_from_text(request.form.get("email_test_recipient", ""))
+            if not test_recipient:
+                flash("Bitte eine gültige Test-E-Mail-Adresse eingeben.", "error")
+            else:
+                ok, detail = send_email("Network Monitor – Testnachricht", "Die E-Mail-Konfiguration funktioniert.", test_recipient)
+                flash(detail if ok else "E-Mail-Test fehlgeschlagen: " + detail, "success" if ok else "error")
+            return redirect(url_for("settings"))
         accent_color = request.form.get("accent_color", "#3984d6").strip().lower()
         if not re.fullmatch(r"#[0-9a-f]{6}", accent_color):
             flash("Ungültige Akzentfarbe. Bitte einen gültigen HEX-Farbwert wählen.", "error")
@@ -1414,7 +1425,7 @@ def settings():
             flash("Testnachricht wurde angefordert.", "success")
         return redirect(url_for("settings"))
     return render_template("settings.html", token=setting("telegram_token"), chat=setting("telegram_chat_id"),
-                           allowed=setting("telegram_allowed_users"), accent_color=setting("accent_color", "#3984d6"), ui_color=setting("ui_color", "#3984d6"), background_color=setting("background_color", "#0b1220"), box_background_color=setting("box_background_color", "#172438"))
+                           allowed=setting("telegram_allowed_users"), smtp_host=setting("smtp_host"), smtp_port=setting("smtp_port", "587"), smtp_username=setting("smtp_username"), smtp_security=setting("smtp_security", "starttls"), smtp_sender=setting("smtp_sender"), email_central_recipient=setting("email_central_recipient"), smtp_password_configured=bool(setting("smtp_password_encrypted")), accent_color=setting("accent_color", "#3984d6"), ui_color=setting("ui_color", "#3984d6"), background_color=setting("background_color", "#0b1220"), box_background_color=setting("box_background_color", "#172438"))
 
 
 def update_metadata(key, value):
