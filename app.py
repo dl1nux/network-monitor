@@ -456,7 +456,14 @@ def run_check(check):
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=12)
         if check["check_type"] == "ping":
+            # stdout und stderr mit einem echten Zeilenumbruch zusammenführen.
+            # Einige ping-Versionen hängen bei Paketverlust eine interne
+            # "pipe N"-Diagnose an; diese ist für die Alarmmeldung nicht relevant.
             output = result.stdout + "\\n" + result.stderr
+            output = "\\n".join(
+                line for line in output.splitlines()
+                if not re.fullmatch(r"\\s*pipe\\s*\\d+\\s*", line, re.IGNORECASE)
+            )
             match = re.search(r"(?:round-trip|rtt) min/avg/max/(?:mdev|stddev) = ([0-9.]+)/([0-9.]+)/([0-9.]+)/", output)
             avg_ms = float(match.group(2)) if match else None
             max_ms = float(match.group(3)) if match else None
@@ -468,7 +475,7 @@ def run_check(check):
             elif ok:
                 message = f"Antworten: {replies}/4"
             else:
-                message = result.stderr.strip() or output.strip()[-300:] or "Ping fehlgeschlagen"
+                message = output.strip()[-300:] or "Ping fehlgeschlagen"
             return ok, message, avg_ms, max_ms, replies
         state = result.stdout.strip()
         ok = result.returncode == 0 and state == "active"
