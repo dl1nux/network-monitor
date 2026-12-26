@@ -658,13 +658,20 @@ def telegram_poll():
                 kind, raw_id = action.split(":", 1)
                 if raw_id.isdigit() and kind in ("ack", "check"):
                     if kind == "check":
+                        if setting_from_worker("maintenance_mode") == "1":
+                            requests.post(f"https://api.telegram.org/bot{token}/answerCallbackQuery",
+                                          json={"callback_query_id": callback.get("id"), "text": "Wartungsmodus aktiv: Prüfungen sind pausiert."}, timeout=5)
+                            continue
                         conn = sqlite3.connect(DB_PATH)
                         conn.row_factory = sqlite3.Row
-                        row = conn.execute("SELECT c.*,d.address AS device_address FROM checks c JOIN devices d ON d.id=c.device_id WHERE c.id=?", (int(raw_id),)).fetchone()
+                        row = conn.execute("SELECT c.*,d.address AS device_address FROM checks c JOIN devices d ON d.id=c.device_id WHERE c.id=? AND c.enabled=1", (int(raw_id),)).fetchone()
                         if row:
                             ok, msg = run_check(row)
                             requests.post(f"https://api.telegram.org/bot{token}/answerCallbackQuery",
                                           json={"callback_query_id": callback.get("id"), "text": ("OK: " if ok else "Problem: ") + msg}, timeout=5)
+                        else:
+                            requests.post(f"https://api.telegram.org/bot{token}/answerCallbackQuery",
+                                          json={"callback_query_id": callback.get("id"), "text": "Prüfung ist deaktiviert oder nicht vorhanden."}, timeout=5)
                         conn.close()
                     else:
                         requests.post(f"https://api.telegram.org/bot{token}/answerCallbackQuery",
