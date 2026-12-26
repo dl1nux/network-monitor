@@ -1,6 +1,22 @@
 {% extends "base.html" %}{% block content %}
 <section class="panel narrow">
   <h1>Einstellungen</h1>
+  <div class="maintenance-card" style="border:1px solid {{ '#dc4545' if maintenance_mode else 'var(--line)' }};border-radius:8px;padding:14px;margin:14px 0 20px;background:{{ 'rgba(220,69,69,.12)' if maintenance_mode else 'var(--panel)' }}">
+    <h2>Wartungsmodus</h2>
+    {% if maintenance_mode %}
+      <p><strong>Aktiv:</strong> Alle Prüfungen sind pausiert. Die individuell aktivierten und deaktivierten Prüfungen bleiben gespeichert.</p>
+      <form method="post" action="{{ url_for('maintenance_toggle') }}" onsubmit="return confirm('Wartungsmodus beenden und die zuvor aktiven Prüfungen wieder starten?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit">Wartungsmodus beenden</button>
+      </form>
+    {% else %}
+      <p>Alle Prüfungen vorübergehend pausieren, ohne ihre individuellen Aktivierungszustände zu verändern. Beim Beenden laufen nur die zuvor aktivierten Prüfungen wieder an.</p>
+      <form method="post" action="{{ url_for('maintenance_toggle') }}" onsubmit="return confirm('Alle Prüfungen jetzt vorübergehend pausieren?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="secondary" type="submit">Wartungsmodus aktivieren</button>
+      </form>
+    {% endif %}
+  </div>
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <h2>Telegram</h2>
