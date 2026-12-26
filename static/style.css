@@ -20,7 +20,7 @@
 @media(max-width:560px){.site-summary,.device-summary{align-items:flex-start}.site-summary-actions,.device-actions{width:100%;margin-left:0}.check-compact{grid-template-columns:1fr auto}.check-controls{justify-self:stretch;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,.7fr) 112px;gap:6px}.dashboard-tools{grid-template-columns:1fr 1fr}.dashboard-tools button{grid-column:1/-1}}
 
 /* Visuelle Hierarchie: Standort > Gerät > Prüfung */
-.site-compact{background:transparent;border:0;border-radius:0!important;overflow:visible}
+.site-compact{background:var(--box-bg,#172438)!important;border:1px solid color-mix(in srgb,var(--accent) 38%,var(--box-bg,#172438));border-radius:10px!important;overflow:hidden}
 .site-summary{background:color-mix(in srgb,var(--accent) 34%,#101b2c);color:#fff;border:0;border-radius:0!important;margin:0;padding:14px 16px}
 .site-summary-title{color:#fff}.site-summary-meta{color:#d5e7ff}
 .site-devices{background:transparent;padding:12px 0 0}
