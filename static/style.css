@@ -24,7 +24,7 @@
 .site-summary{background:color-mix(in srgb,var(--accent) 34%,#101b2c);color:#fff;border:0;border-radius:0!important;margin:0;padding:14px 16px}
 .site-summary-title{color:#fff}.site-summary-meta{color:#d5e7ff}
 .site-devices{background:transparent;padding:12px 0 0}
-.device-compact{background:#172a40;border:1px solid color-mix(in srgb,var(--accent) 38%,#172a40);border-left:4px solid var(--accent);border-radius:0!important;margin:14px 0}
+.device-compact{background:#172a40;border:1px solid color-mix(in srgb,var(--accent) 38%,#172a40);border-radius:0!important;margin:14px 0}
 .device-summary{background:color-mix(in srgb,var(--accent) 22%,#172a40);color:#fff;border-bottom:1px solid color-mix(in srgb,var(--accent) 48%,#172a40)}
 .device-name{color:#fff}.device-address,.device-check-count{color:#d4e2ef}
 .checks-compact{background:#101c2b}
