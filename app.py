@@ -589,10 +589,14 @@ def execute_and_record_check(conn, check):
 
 
 def monitor_tick():
-    # Eigene Verbindung: der Scheduler läuft außerhalb eines Flask-Request-Kontexts.
+    # Wartungsmodus pausiert sämtliche automatischen Prüfungen, ohne deren
+    # individuelle enabled-Flags zu verändern.
     conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
     try:
+        maintenance = conn.execute("SELECT value FROM settings WHERE key='maintenance_mode'").fetchone()
+        if maintenance and maintenance["value"] == "1":
+            return
         checks = conn.execute("""SELECT c.*,d.name AS device_name,d.address AS device_address,s.name AS site_name,m.username AS api_username,m.password_encrypted AS api_password_encrypted,m.port AS api_port,m.use_tls AS api_use_tls
           FROM checks c JOIN devices d ON d.id=c.device_id JOIN sites s ON s.id=d.site_id LEFT JOIN mikrotik_api_credentials m ON m.device_id=d.id
           WHERE c.enabled=1""").fetchall()
@@ -610,6 +614,9 @@ def monitor_tick():
             try:
                 # Aktuellen Datensatz nach Lock-Erwerb erneut lesen: ein manueller Lauf
                 # könnte zwischenzeitlich bereits abgeschlossen sein.
+                maintenance = conn.execute("SELECT value FROM settings WHERE key='maintenance_mode'").fetchone()
+                if maintenance and maintenance["value"] == "1":
+                    continue
                 fresh = conn.execute("""SELECT c.*,d.name AS device_name,d.address AS device_address,s.name AS site_name,
                          m.username AS api_username,m.password_encrypted AS api_password_encrypted,m.port AS api_port,m.use_tls AS api_use_tls
                   FROM checks c JOIN devices d ON d.id=c.device_id JOIN sites s ON s.id=d.site_id LEFT JOIN mikrotik_api_credentials m ON m.device_id=d.id
@@ -1382,6 +1389,9 @@ def check_delete(check_id):
 @app.post("/checks/<int:check_id>/run")
 @logged_in
 def check_run_now(check_id):
+    if setting("maintenance_mode", "0") == "1":
+        flash("Wartungsmodus ist aktiv. Manuelle Prüfungen sind vorübergehend pausiert.", "error")
+        return redirect(url_for("index"))
     check = db().execute("""SELECT c.*,d.name AS device_name,d.address AS device_address,s.name AS site_name,m.username AS api_username,m.password_encrypted AS api_password_encrypted,m.port AS api_port,m.use_tls AS api_use_tls
       FROM checks c JOIN devices d ON d.id=c.device_id JOIN sites s ON s.id=d.site_id LEFT JOIN mikrotik_api_credentials m ON m.device_id=d.id
       WHERE c.id=?""", (check_id,)).fetchone()
@@ -1406,9 +1416,24 @@ def check_run_now(check_id):
 @app.route("/checks/<int:check_id>/toggle", methods=["POST"])
 @logged_in
 def check_toggle(check_id):
+    if setting("maintenance_mode", "0") == "1":
+        flash("Im Wartungsmodus können einzelne Prüfungen nicht umgeschaltet werden.", "error")
+        return redirect(url_for("index"))
     db().execute("UPDATE checks SET enabled=1-enabled WHERE id=?", (check_id,))
     db().commit()
     return redirect(url_for("index"))
+
+
+@app.post("/maintenance/toggle")
+@logged_in
+def maintenance_toggle():
+    active = setting("maintenance_mode", "0") == "1"
+    set_setting("maintenance_mode", "0" if active else "1")
+    if active:
+        flash("Wartungsmodus beendet. Alle Prüfungen laufen mit ihrem vorherigen Aktivierungsstatus weiter.", "success")
+    else:
+        flash("Wartungsmodus aktiviert. Alle automatischen und manuellen Prüfungen sind pausiert; die individuellen Aktivierungsstatus bleiben unverändert.", "success")
+    return redirect(url_for("settings"))
 
 
 @app.route("/settings", methods=["GET", "POST"])
@@ -1465,7 +1490,7 @@ def settings():
             flash("Testnachricht wurde angefordert.", "success")
         return redirect(url_for("settings"))
     return render_template("settings.html", token=setting("telegram_token"), chat=setting("telegram_chat_id"),
-                           allowed=setting("telegram_allowed_users"), smtp_host=setting("smtp_host"), smtp_port=setting("smtp_port", "587"), smtp_username=setting("smtp_username"), smtp_security=setting("smtp_security", "starttls"), smtp_sender=setting("smtp_sender"), email_central_recipient=setting("email_central_recipient"), smtp_password_configured=bool(setting("smtp_password_encrypted")), accent_color=setting("accent_color", "#3984d6"), ui_color=setting("ui_color", "#3984d6"), background_color=setting("background_color", "#0b1220"), box_background_color=setting("box_background_color", "#172438"))
+                           allowed=setting("telegram_allowed_users"), smtp_host=setting("smtp_host"), smtp_port=setting("smtp_port", "587"), smtp_username=setting("smtp_username"), smtp_security=setting("smtp_security", "starttls"), smtp_sender=setting("smtp_sender"), email_central_recipient=setting("email_central_recipient"), smtp_password_configured=bool(setting("smtp_password_encrypted")), accent_color=setting("accent_color", "#3984d6"), ui_color=setting("ui_color", "#3984d6"), background_color=setting("background_color", "#0b1220"), box_background_color=setting("box_background_color", "#172438"), maintenance_mode=setting("maintenance_mode", "0") == "1")
 
 
 def update_metadata(key, value):
