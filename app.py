@@ -592,7 +592,7 @@ def execute_and_record_check(conn, check):
         text = "\n".join(["✅ ENTWARNUNG", f"Standort: {check['site_name']}", f"Gerät: {check['device_name']}", f"Prüfung: {check['name']}", "Wieder erreichbar.", f"Ausfall seit: {previous_incident or 'unbekannt'}"])
         telegram_send(text)
         notify_check_by_email(check, "[Network Monitor] ENTWARNUNG: " + check["name"], text)
-        conn.execute("INSERT INTO events(check_id,device_name,check_name,state,message,created_at) VALUES(?,?,?,?,?,?)",
+        conn.execute("INSERT INTO events(check_id,device_name,check_name,state,message,created_at,check_type) VALUES(?,?,?,?,?,?,?)",
                      (check["id"], check["device_name"], check["name"], "online", message, checked_at, check["check_type"]))
     conn.commit()
     return status, message
