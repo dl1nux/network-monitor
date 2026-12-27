@@ -1202,7 +1202,7 @@ def device_edit(device_id):
                              (site_id, name, address, device_type, request.form.get("notes", "").strip(), device_id))
                 db().commit()
                 flash("Gerät wurde aktualisiert.", "success")
-                return redirect(url_for("device_edit", device_id=device_id))
+                return redirect(url_for("index") if request.form.get("save_action") == "save_back" else url_for("device_edit", device_id=device_id))
     snmp_profile = db().execute("SELECT username,auth_protocol FROM snmp_device_credentials WHERE device_id=?", (device_id,)).fetchone()
     api_profile = db().execute("SELECT username,port,use_tls FROM mikrotik_api_credentials WHERE device_id=?", (device_id,)).fetchone()
     return render_template("device_form.html", sites=sites, device=device, editing=True, snmp_profile=snmp_profile, api_profile=api_profile)
