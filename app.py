@@ -733,7 +733,10 @@ def dashboard_reorder(kind, item_id, direction):
         flash("Ungültige Sortieraktion.", "error")
         return redirect(url_for("index"))
     table = "sites" if kind == "site" else "devices"
-    item = db().execute(f"SELECT id,site_id,sort_order FROM {table} WHERE id=?", (item_id,)).fetchone()
+    if kind == "site":
+        item = db().execute("SELECT id,sort_order FROM sites WHERE id=?", (item_id,)).fetchone()
+    else:
+        item = db().execute("SELECT id,site_id,sort_order FROM devices WHERE id=?", (item_id,)).fetchone()
     if item is None:
         flash("Eintrag nicht gefunden.", "error")
         return redirect(url_for("index"))
