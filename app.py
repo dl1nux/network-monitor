@@ -729,7 +729,10 @@ def index():
 @app.post("/dashboard/reorder/<kind>/<int:item_id>/<direction>")
 @logged_in
 def dashboard_reorder(kind, item_id, direction):
+    wants_json = request.headers.get("X-Requested-With") == "XMLHttpRequest"
     if direction not in ("up", "down") or kind not in ("site", "device"):
+        if wants_json:
+            return jsonify(ok=False, message="Ungültige Sortieraktion."), 400
         flash("Ungültige Sortieraktion.", "error")
         return redirect(url_for("index"))
     table = "sites" if kind == "site" else "devices"
@@ -738,6 +741,8 @@ def dashboard_reorder(kind, item_id, direction):
     else:
         item = db().execute("SELECT id,site_id,sort_order FROM devices WHERE id=?", (item_id,)).fetchone()
     if item is None:
+        if wants_json:
+            return jsonify(ok=False, message="Eintrag nicht gefunden."), 404
         flash("Eintrag nicht gefunden.", "error")
         return redirect(url_for("index"))
     if kind == "site":
@@ -753,6 +758,8 @@ def dashboard_reorder(kind, item_id, direction):
         db().execute(f"UPDATE {table} SET sort_order=? WHERE id=?", (other_order, current_id))
         db().execute(f"UPDATE {table} SET sort_order=? WHERE id=?", (current_order, other_id))
         db().commit()
+    if wants_json:
+        return jsonify(ok=True, kind=kind, item_id=item_id, direction=direction)
     return redirect(url_for("index", reorder_mode="1"))
 
 
