@@ -1387,9 +1387,16 @@ def api_snmp_profile(device_id):
 @app.post("/checks/<int:check_id>/delete")
 @logged_in
 def check_delete(check_id):
-    cur = db().execute("DELETE FROM checks WHERE id=?", (check_id,))
-    db().commit()
-    flash("Prüfung wurde gelöscht." if cur.rowcount else "Prüfung nicht gefunden.", "success" if cur.rowcount else "error")
+    conn = db()
+    delete_events = request.form.get("delete_events") == "1"
+    if delete_events:
+        conn.execute("DELETE FROM events WHERE check_id=?", (check_id,))
+    cur = conn.execute("DELETE FROM checks WHERE id=?", (check_id,))
+    conn.commit()
+    if cur.rowcount:
+        flash("Prüfung und zugehörige Ereignisse wurden gelöscht." if delete_events else "Prüfung wurde gelöscht. Ereignisse bleiben im Protokoll erhalten.", "success")
+    else:
+        flash("Prüfung nicht gefunden.", "error")
     return redirect(url_for("index"))
 
 
@@ -1753,6 +1760,15 @@ def backup():
 @logged_in
 def api_status():
     return jsonify([dict(r) for r in dashboard_data()])
+
+
+@app.post("/events/<int:event_id>/delete")
+@logged_in
+def event_delete(event_id):
+    cur = db().execute("DELETE FROM events WHERE id=?", (event_id,))
+    db().commit()
+    flash("Ereignis wurde gelöscht." if cur.rowcount else "Ereignis nicht gefunden.", "success" if cur.rowcount else "error")
+    return redirect(url_for("events"))
 
 
 @app.get("/events")
