@@ -710,9 +710,10 @@ def index():
     site_device_counts = {r["id"]: r["n"] for r in db().execute("SELECT site_id id, COUNT(*) n FROM devices GROUP BY site_id")}
     device_check_counts = {r["id"]: r["n"] for r in db().execute("SELECT device_id id, COUNT(*) n FROM checks GROUP BY device_id")}
     activities = db().execute("SELECT * FROM activity_log ORDER BY id DESC LIMIT 25").fetchall()
+    sites = db().execute("SELECT id,name FROM sites ORDER BY name").fetchall()
     return render_template("index.html", rows=rows, counts=counts,
                            site_device_counts=site_device_counts, device_check_counts=device_check_counts,
-                           activities=activities)
+                           activities=activities, sites=sites)
 
 
 @app.get("/activity-fragment")
@@ -1155,6 +1156,25 @@ def device_edit(device_id):
     return render_template("device_form.html", sites=sites, device=device, editing=True, snmp_profile=snmp_profile, api_profile=api_profile)
 
 
+
+
+@app.post("/devices/<int:device_id>/move")
+@logged_in
+def device_move(device_id):
+    device = db().execute("SELECT id,site_id,name FROM devices WHERE id=?", (device_id,)).fetchone()
+    site_id = request.form.get("site_id", type=int)
+    site = db().execute("SELECT id,name FROM sites WHERE id=?", (site_id,)).fetchone() if site_id else None
+    if device is None:
+        flash("Gerät nicht gefunden.", "error")
+    elif site is None:
+        flash("Bitte einen gültigen Zielstandort auswählen.", "error")
+    elif device["site_id"] == site_id:
+        flash("Das Gerät befindet sich bereits an diesem Standort.", "info")
+    else:
+        db().execute("UPDATE devices SET site_id=? WHERE id=?", (site_id, device_id))
+        db().commit()
+        flash(f"Gerät „{device['name']}“ wurde nach „{site['name']}“ verschoben.", "success")
+    return redirect(url_for("index"))
 
 
 @app.post("/devices/<int:device_id>/mikrotik-api-test")
