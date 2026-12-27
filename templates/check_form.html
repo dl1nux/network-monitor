@@ -70,7 +70,8 @@
       <label>Zusätzliche E-Mail-Empfänger (kommagetrennt)<textarea name="email_recipients" rows="2" placeholder="name@example.org, admin@example.org">{{ check.email_recipients if check else '' }}</textarea></label>
       <p class="muted">Die zentrale Empfängeradresse aus den Einstellungen wird immer zusätzlich berücksichtigt. Diese Empfänger gelten nur für diese Prüfung.</p>
       <div class="form-actions">
-        <button type="submit">{{ 'Änderungen speichern' if editing else 'Prüfung speichern' }}</button>
+        <button type="submit" name="save_action" value="save">Nur speichern</button>
+        <button type="submit" name="save_action" value="save_back">Speichern und zurück zur Übersicht</button>
         <a class="button secondary" href="{{ url_for('index') }}">Abbrechen</a>
       </div>
     </form>
