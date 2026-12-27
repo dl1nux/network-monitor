@@ -1009,9 +1009,9 @@ def site_new():
     if request.method == "POST":
         name = request.form.get("name", "").strip()
         if name:
-            db().execute("INSERT INTO sites(name,description) VALUES(?,?)", (name, request.form.get("description", "")))
+            cur = db().execute("INSERT INTO sites(name,description) VALUES(?,?)", (name, request.form.get("description", "")))
             db().commit()
-            return redirect(url_for("index"))
+            return redirect(url_for("site_edit", site_id=cur.lastrowid))
     return render_template("site_form.html")
 
 
@@ -1031,7 +1031,7 @@ def site_edit(site_id):
                          (name, request.form.get("description", "").strip(), site_id))
             db().commit()
             flash("Standort wurde aktualisiert.", "success")
-            return redirect(url_for("index"))
+            return redirect(url_for("site_edit", site_id=site_id))
     return render_template("site_form.html", site=site, editing=True)
 
 
@@ -1114,7 +1114,7 @@ def device_new():
                 save_device_snmp_profile(device_id, request.form)
             api_error = save_mikrotik_api_profile(device_id, request.form)
             db().commit()
-            return redirect(url_for("index"))
+            return redirect(url_for("device_edit", device_id=device_id))
     selected_site_id = request.args.get("site_id", type=int)
     if selected_site_id not in {site["id"] for site in sites}:
         selected_site_id = sites[0]["id"] if sites else None
@@ -1149,7 +1149,7 @@ def device_edit(device_id):
                              (site_id, name, address, device_type, request.form.get("notes", "").strip(), device_id))
                 db().commit()
                 flash("Gerät wurde aktualisiert.", "success")
-                return redirect(url_for("index"))
+                return redirect(url_for("device_edit", device_id=device_id))
     snmp_profile = db().execute("SELECT username,auth_protocol FROM snmp_device_credentials WHERE device_id=?", (device_id,)).fetchone()
     api_profile = db().execute("SELECT username,port,use_tls FROM mikrotik_api_credentials WHERE device_id=?", (device_id,)).fetchone()
     return render_template("device_form.html", sites=sites, device=device, editing=True, snmp_profile=snmp_profile, api_profile=api_profile)
@@ -1237,7 +1237,7 @@ def device_snmp_discovery(device_id):
             created += 1
         db().commit()
         flash(f"{created} SNMP-Prüfungen angelegt.", "success" if created else "error")
-        return redirect(url_for("index"))
+        return redirect(url_for("device_snmp_discovery", device_id=device_id))
     return render_template("snmp_discovery.html", device=device, sensors=sensors)
 
 @app.post("/devices/<int:device_id>/delete")
@@ -1304,7 +1304,7 @@ def check_new():
                (float(snmp_threshold_value) if kind in ("snmp", "mikrotik_rssi") and snmp_threshold_value else None),
                1 if request.form.get("email_enabled") else 0, request.form.get("email_recipients", "").strip()))
             db().commit()
-            return redirect(url_for("index"))
+            return redirect(url_for("check_edit", check_id=db().execute("SELECT last_insert_rowid()").fetchone()[0]))
     selected_device_id = request.args.get("device_id", type=int)
     if selected_device_id not in {device["id"] for device in devices}:
         selected_device_id = devices[0]["id"] if devices else None
@@ -1372,7 +1372,7 @@ def check_edit(check_id):
                           1 if request.form.get("email_enabled") else 0, request.form.get("email_recipients", "").strip(), check_id))
             db().commit()
             flash("Prüfung wurde aktualisiert.", "success")
-            return redirect(url_for("index"))
+            return redirect(url_for("check_edit", check_id=check_id))
     profile = db().execute("SELECT username,auth_protocol FROM snmp_device_credentials WHERE device_id=?", (check["device_id"],)).fetchone()
     return render_template("check_form.html", devices=devices, check=check, editing=True, snmp_profile=profile)
 
