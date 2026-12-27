@@ -1725,19 +1725,22 @@ def backup():
         for i, check in enumerate(payload.get("checks", [])):
             parent = int(check.get("device_index", -1))
             if i in selected_checks and parent in device_map:
-                if check.get("check_type") not in ("ping", "systemd", "snmp"):
+                check_type = check.get("check_type")
+                if check_type not in ("ping", "systemd", "snmp", "mikrotik_rssi"):
                     raise ValueError("Ungültiger Prüftyp im Import.")
+                is_snmp = check_type == "snmp"
+                has_threshold = check_type in ("snmp", "mikrotik_rssi")
                 conn.execute("""INSERT INTO checks(device_id,name,check_type,target,ssh_host,ssh_user,ssh_port,interval_seconds,failure_threshold,enabled,
                                 snmp_username,snmp_unit,snmp_auth_protocol,snmp_threshold_operator,snmp_threshold_value)
                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                  (device_map[parent], check["name"], check["check_type"], check["target"], check.get("ssh_host",""),
+                  (device_map[parent], check["name"], check_type, check["target"], check.get("ssh_host",""),
                    check.get("ssh_user",""), check.get("ssh_port",22), check.get("interval_seconds",300),
-                   check.get("failure_threshold",3), 0 if check["check_type"] == "snmp" else check.get("enabled",1),
-                   check.get("snmp_username","") if check["check_type"] == "snmp" else "",
-                   check.get("snmp_unit","") if check["check_type"] == "snmp" else "",
-                   check.get("snmp_auth_protocol","SHA1") if check["check_type"] == "snmp" else "SHA1",
-                   check.get("snmp_threshold_operator","") if check["check_type"] == "snmp" else "",
-                   check.get("snmp_threshold_value") if check["check_type"] == "snmp" else None))
+                   check.get("failure_threshold",3), 0 if is_snmp else check.get("enabled",1),
+                   check.get("snmp_username","") if is_snmp else "",
+                   check.get("snmp_unit","") if is_snmp else "",
+                   check.get("snmp_auth_protocol","SHA1") if is_snmp else "SHA1",
+                   check.get("snmp_threshold_operator","") if has_threshold else "",
+                   check.get("snmp_threshold_value") if has_threshold else None))
         conn.commit()
         flash("Ausgewählte Definitionen wurden importiert.", "success")
     except Exception as exc:
