@@ -469,15 +469,15 @@ def run_check(check):
             # stdout und stderr mit einem echten Zeilenumbruch zusammenführen.
             # Einige ping-Versionen hängen bei Paketverlust eine interne
             # "pipe N"-Diagnose an; diese ist für die Alarmmeldung nicht relevant.
-            output = result.stdout + "\\n" + result.stderr
-            output = "\\n".join(
+            output = result.stdout + "\n" + result.stderr
+            output = "\n".join(
                 line for line in output.splitlines()
-                if not re.fullmatch(r"\\s*pipe\\s*\\d+\\s*", line, re.IGNORECASE)
+                if not re.fullmatch(r"\s*pipe\s*\d+\s*", line, re.IGNORECASE)
             )
             match = re.search(r"(?:round-trip|rtt) min/avg/max/(?:mdev|stddev) = ([0-9.]+)/([0-9.]+)/([0-9.]+)/", output)
             avg_ms = float(match.group(2)) if match else None
             max_ms = float(match.group(3)) if match else None
-            count_match = re.search(r"(\\d+) packets transmitted, (\\d+) (?:packets )?received", output)
+            count_match = re.search(r"(\d+) packets transmitted, (\d+) (?:packets )?received", output)
             replies = int(count_match.group(2)) if count_match else (4 if result.returncode == 0 else 0)
             ok = result.returncode == 0 and replies > 0
             if ok and avg_ms is not None and max_ms is not None:
