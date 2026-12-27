@@ -753,7 +753,7 @@ def dashboard_reorder(kind, item_id, direction):
         db().execute(f"UPDATE {table} SET sort_order=? WHERE id=?", (other_order, current_id))
         db().execute(f"UPDATE {table} SET sort_order=? WHERE id=?", (current_order, other_id))
         db().commit()
-    return redirect(url_for("index"))
+    return redirect(url_for("index", reorder_mode="1"))
 
 
 @app.get("/activity-fragment")
