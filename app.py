@@ -1060,7 +1060,7 @@ def site_new():
             next_order = db().execute("SELECT COALESCE(MAX(sort_order),-1)+1 FROM sites").fetchone()[0]
             cur = db().execute("INSERT INTO sites(name,description,sort_order) VALUES(?,?,?)", (name, request.form.get("description", ""), next_order))
             db().commit()
-            return redirect(url_for("site_edit", site_id=cur.lastrowid))
+            return redirect(url_for("index") if request.form.get("save_action") == "save_back" else url_for("site_edit", site_id=cur.lastrowid))
     return render_template("site_form.html")
 
 
@@ -1080,7 +1080,7 @@ def site_edit(site_id):
                          (name, request.form.get("description", "").strip(), site_id))
             db().commit()
             flash("Standort wurde aktualisiert.", "success")
-            return redirect(url_for("site_edit", site_id=site_id))
+            return redirect(url_for("index") if request.form.get("save_action") == "save_back" else url_for("site_edit", site_id=site_id))
     return render_template("site_form.html", site=site, editing=True)
 
 
@@ -1167,7 +1167,7 @@ def device_new():
                 save_device_snmp_profile(device_id, request.form)
             api_error = save_mikrotik_api_profile(device_id, request.form)
             db().commit()
-            return redirect(url_for("device_edit", device_id=device_id))
+            return redirect(url_for("index") if request.form.get("save_action") == "save_back" else url_for("device_edit", device_id=device_id))
     selected_site_id = request.args.get("site_id", type=int)
     if selected_site_id not in {site["id"] for site in sites}:
         selected_site_id = sites[0]["id"] if sites else None
@@ -1376,7 +1376,7 @@ def check_new():
                (float(snmp_threshold_value) if kind in ("snmp", "mikrotik_rssi") and snmp_threshold_value else None),
                1 if request.form.get("email_enabled") else 0, request.form.get("email_recipients", "").strip()))
             db().commit()
-            return redirect(url_for("check_edit", check_id=db().execute("SELECT last_insert_rowid()").fetchone()[0]))
+            return redirect(url_for("index") if request.form.get("save_action") == "save_back" else url_for("check_edit", check_id=db().execute("SELECT last_insert_rowid()").fetchone()[0]))
     selected_device_id = request.args.get("device_id", type=int)
     if selected_device_id not in {device["id"] for device in devices}:
         selected_device_id = devices[0]["id"] if devices else None
@@ -1444,7 +1444,7 @@ def check_edit(check_id):
                           1 if request.form.get("email_enabled") else 0, request.form.get("email_recipients", "").strip(), check_id))
             db().commit()
             flash("Prüfung wurde aktualisiert.", "success")
-            return redirect(url_for("check_edit", check_id=check_id))
+            return redirect(url_for("index") if request.form.get("save_action") == "save_back" else url_for("check_edit", check_id=check_id))
     profile = db().execute("SELECT username,auth_protocol FROM snmp_device_credentials WHERE device_id=?", (check["device_id"],)).fetchone()
     return render_template("check_form.html", devices=devices, check=check, editing=True, snmp_profile=profile)
 
