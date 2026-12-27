@@ -1047,7 +1047,8 @@ def site_new():
     if request.method == "POST":
         name = request.form.get("name", "").strip()
         if name:
-            cur = db().execute("INSERT INTO sites(name,description) VALUES(?,?)", (name, request.form.get("description", "")))
+            next_order = db().execute("SELECT COALESCE(MAX(sort_order),-1)+1 FROM sites").fetchone()[0]
+            cur = db().execute("INSERT INTO sites(name,description,sort_order) VALUES(?,?,?)", (name, request.form.get("description", ""), next_order))
             db().commit()
             return redirect(url_for("site_edit", site_id=cur.lastrowid))
     return render_template("site_form.html")
@@ -1143,9 +1144,10 @@ def device_new():
         if snmp_error:
             flash(snmp_error, "error")
         else:
-            cur = db().execute("INSERT INTO devices(site_id,name,address,device_type,notes) VALUES(?,?,?,?,?)",
+            next_order = db().execute("SELECT COALESCE(MAX(sort_order),-1)+1 FROM devices WHERE site_id=?", (request.form["site_id"],)).fetchone()[0]
+            cur = db().execute("INSERT INTO devices(site_id,name,address,device_type,notes,sort_order) VALUES(?,?,?,?,?,?)",
                          (request.form["site_id"], request.form["name"].strip(), request.form["address"].strip(),
-                          request.form.get("device_type", "other"), request.form.get("notes", "")))
+                          request.form.get("device_type", "other"), request.form.get("notes", ""), next_order))
             device_id = cur.lastrowid
             db().commit()
             if request.form.get("snmp_username", "").strip():
