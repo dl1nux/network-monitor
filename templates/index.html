@@ -31,7 +31,9 @@
   }count.textContent=visible+" von "+total+" Prüfungen sichtbar";
  }
  const reorderToggle=document.getElementById("toggle-reorder");
- reorderToggle.addEventListener("click",()=>{const active=document.body.classList.toggle("reorder-mode");reorderToggle.setAttribute("aria-pressed",String(active));reorderToggle.textContent=active?"Bearbeitungsmodus beenden":"Reihenfolge bearbeiten";});
+ function setReorderMode(active){document.body.classList.toggle("reorder-mode",active);reorderToggle.setAttribute("aria-pressed",String(active));reorderToggle.textContent=active?"Bearbeitungsmodus beenden":"Reihenfolge bearbeiten";}
+ setReorderMode(new URLSearchParams(window.location.search).get("reorder_mode")==="1");
+ reorderToggle.addEventListener("click",()=>{const active=!document.body.classList.contains("reorder-mode");setReorderMode(active);if(!active){const url=new URL(window.location.href);url.searchParams.delete("reorder_mode");window.history.replaceState({}, "", url);}});
  [search,status,type].forEach(el=>el.addEventListener("input",apply));document.getElementById("clear-filters").addEventListener("click",()=>{search.value="";status.value="";type.value="";apply();});apply();
 })();
 </script>
