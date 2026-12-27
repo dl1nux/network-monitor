@@ -1152,6 +1152,9 @@ def device_new():
                          (request.form["site_id"], request.form["name"].strip(), request.form["address"].strip(),
                           request.form.get("device_type", "other"), request.form.get("notes", ""), next_order))
             device_id = cur.lastrowid
+            if request.form.get("create_ping_check") == "1":
+                db().execute("""INSERT INTO checks(device_id,name,check_type,target,interval_seconds,failure_threshold)
+                    VALUES(?, 'Ping', 'ping', ?, 300, 3)""", (device_id, request.form["address"].strip()))
             db().commit()
             if request.form.get("snmp_username", "").strip():
                 save_device_snmp_profile(device_id, request.form)
