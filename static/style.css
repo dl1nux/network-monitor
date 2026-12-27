@@ -143,3 +143,10 @@ form label.email-notify-label input[type="checkbox"]{display:block;flex:0 0 22px
 .reorder-controls .reorder-button:hover{background:#263d5a;color:var(--text);border-color:#456487}
 .reorder-mode .site-summary,.reorder-mode .device-summary{gap:8px}
 @media(max-width:650px){.dashboard-tools{grid-template-columns:1fr 1fr}.dashboard-tools input{grid-column:1/-1}.reorder-controls{order:5}}
+
+
+/* Formular-Aktionen sauber ausrichten und responsiv umbrechen */
+.form-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:18px}
+.form-actions button,.form-actions .button{display:inline-flex;align-items:center;justify-content:center;margin:0;min-height:42px;padding:10px 16px;white-space:normal;text-align:center}
+.form-actions .secondary{margin-left:0}
+@media(max-width:560px){.form-actions{flex-direction:column;align-items:stretch}.form-actions button,.form-actions .button{width:100%}}
