@@ -92,6 +92,16 @@ def init_db():
     CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, check_id INTEGER, device_name TEXT NOT NULL, check_name TEXT NOT NULL, state TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS activity_log(id INTEGER PRIMARY KEY, check_id INTEGER, check_type TEXT NOT NULL, site_name TEXT NOT NULL, device_name TEXT NOT NULL, check_name TEXT NOT NULL, state TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL);
     """)
+    site_columns = {row[1] for row in conn.execute("PRAGMA table_info(sites)")}
+    if "sort_order" not in site_columns:
+        conn.execute("ALTER TABLE sites ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0")
+        for position, row in enumerate(conn.execute("SELECT id FROM sites ORDER BY id").fetchall()):
+            conn.execute("UPDATE sites SET sort_order=? WHERE id=?", (position, row[0]))
+    device_columns = {row[1] for row in conn.execute("PRAGMA table_info(devices)")}
+    if "sort_order" not in device_columns:
+        conn.execute("ALTER TABLE devices ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0")
+        for position, row in enumerate(conn.execute("SELECT id FROM devices ORDER BY id").fetchall()):
+            conn.execute("UPDATE devices SET sort_order=? WHERE id=?", (position, row[0]))
     event_columns = {row[1] for row in conn.execute("PRAGMA table_info(events)")}
     if "check_type" not in event_columns:
         conn.execute("ALTER TABLE events ADD COLUMN check_type TEXT NOT NULL DEFAULT 'ping'")
@@ -691,11 +701,11 @@ def setting_from_worker(key):
 
 
 def dashboard_data():
-    rows = db().execute("""SELECT s.id site_id,s.name site_name,d.id device_id,d.name device_name,d.address,d.device_type,
+    rows = db().execute("""SELECT s.id site_id,s.name site_name,s.sort_order site_order,d.id device_id,d.name device_name,d.sort_order device_order,d.address,d.device_type,
        c.id check_id,c.name check_name,c.check_type,c.last_status,c.last_message,c.last_checked,c.enabled,
        c.ping_avg_ms,c.ping_max_ms,c.ping_count
        FROM sites s LEFT JOIN devices d ON d.site_id=s.id LEFT JOIN checks c ON c.device_id=d.id
-       ORDER BY s.name,d.name,c.name""").fetchall()
+       ORDER BY s.sort_order,s.id,d.sort_order,d.id,c.name""").fetchall()
     return rows
 
 
@@ -714,6 +724,33 @@ def index():
     return render_template("index.html", rows=rows, counts=counts,
                            site_device_counts=site_device_counts, device_check_counts=device_check_counts,
                            activities=activities, sites=sites)
+
+
+@app.post("/dashboard/reorder/<kind>/<int:item_id>/<direction>")
+@logged_in
+def dashboard_reorder(kind, item_id, direction):
+    if direction not in ("up", "down") or kind not in ("site", "device"):
+        flash("Ungültige Sortieraktion.", "error")
+        return redirect(url_for("index"))
+    table = "sites" if kind == "site" else "devices"
+    item = db().execute(f"SELECT id,site_id,sort_order FROM {table} WHERE id=?", (item_id,)).fetchone()
+    if item is None:
+        flash("Eintrag nicht gefunden.", "error")
+        return redirect(url_for("index"))
+    if kind == "site":
+        peers = db().execute("SELECT id,sort_order FROM sites ORDER BY sort_order,id").fetchall()
+    else:
+        peers = db().execute("SELECT id,sort_order FROM devices WHERE site_id=? ORDER BY sort_order,id", (item["site_id"],)).fetchall()
+    ids = [row["id"] for row in peers]
+    position = ids.index(item_id)
+    other_position = position + (-1 if direction == "up" else 1)
+    if 0 <= other_position < len(ids):
+        current_id, other_id = ids[position], ids[other_position]
+        current_order, other_order = peers[position]["sort_order"], peers[other_position]["sort_order"]
+        db().execute(f"UPDATE {table} SET sort_order=? WHERE id=?", (other_order, current_id))
+        db().execute(f"UPDATE {table} SET sort_order=? WHERE id=?", (current_order, other_id))
+        db().commit()
+    return redirect(url_for("index"))
 
 
 @app.get("/activity-fragment")
