@@ -134,3 +134,12 @@ body{background:var(--page-bg,var(--bg))}
 form label.email-notify-label{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:12px;width:100%;margin:0;color:var(--text);font-weight:650;cursor:pointer;text-align:left}
 form label.email-notify-label input[type="checkbox"]{display:block;flex:0 0 22px;width:22px;height:22px;min-width:22px;margin:0;padding:0;accent-color:var(--ui-accent);cursor:pointer}
 .email-notify-label span{display:block;text-align:left}
+
+/* Dashboard-Reihenfolge: Steuerelemente nur im Bearbeitungsmodus */
+.reorder-controls{display:none;align-items:center;gap:3px;margin-left:auto}
+.reorder-mode .reorder-controls{display:flex}
+.reorder-controls form{margin:0}
+.reorder-controls .reorder-button{margin:0;padding:2px 8px;min-width:28px;border:1px solid var(--line);border-radius:5px;background:#1a2a40;color:var(--muted);font-size:14px;line-height:1.4}
+.reorder-controls .reorder-button:hover{background:#263d5a;color:var(--text);border-color:#456487}
+.reorder-mode .site-summary,.reorder-mode .device-summary{gap:8px}
+@media(max-width:650px){.dashboard-tools{grid-template-columns:1fr 1fr}.dashboard-tools input{grid-column:1/-1}.reorder-controls{order:5}}
