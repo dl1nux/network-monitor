@@ -84,7 +84,7 @@ def init_db():
     PRAGMA foreign_keys=ON;
     CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS telegram_outbox(id INTEGER PRIMARY KEY, payload TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_attempt REAL NOT NULL, created_at TEXT NOT NULL, last_error TEXT DEFAULT '');
+    CREATE TABLE IF NOT EXISTS telegram_outbox(id INTEGER PRIMARY KEY, payload TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_attempt REAL NOT NULL, created_at TEXT NOT NULL, last_error TEXT DEFAULT '', fallback_after REAL NOT NULL DEFAULT 0, email_fallback_sent INTEGER NOT NULL DEFAULT 0, email_next_attempt REAL NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS sites(id INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY, site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE, name TEXT NOT NULL, address TEXT NOT NULL, device_type TEXT NOT NULL DEFAULT 'other', notes TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS checks(id INTEGER PRIMARY KEY, device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE, name TEXT NOT NULL, check_type TEXT NOT NULL CHECK(check_type IN ('ping','systemd','snmp','mikrotik_rssi')), target TEXT NOT NULL, ssh_host TEXT DEFAULT '', ssh_user TEXT DEFAULT '', ssh_port INTEGER DEFAULT 22, interval_seconds INTEGER NOT NULL DEFAULT 300, failure_threshold INTEGER NOT NULL DEFAULT 3, enabled INTEGER NOT NULL DEFAULT 1, last_status TEXT DEFAULT 'unknown', last_message TEXT DEFAULT '', last_checked TEXT DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, incident_since TEXT DEFAULT '', alert_message_id INTEGER DEFAULT NULL, ping_avg_ms REAL, ping_max_ms REAL, ping_count INTEGER, snmp_username TEXT DEFAULT '', snmp_auth_encrypted TEXT DEFAULT '', snmp_priv_encrypted TEXT DEFAULT '', snmp_unit TEXT DEFAULT '', snmp_min_value REAL, snmp_threshold_operator TEXT DEFAULT '', snmp_threshold_value REAL);
@@ -93,6 +93,12 @@ def init_db():
     CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, check_id INTEGER, device_name TEXT NOT NULL, check_name TEXT NOT NULL, state TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS activity_log(id INTEGER PRIMARY KEY, check_id INTEGER, check_type TEXT NOT NULL, site_name TEXT NOT NULL, device_name TEXT NOT NULL, check_name TEXT NOT NULL, state TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL);
     """)
+    outbox_columns = {row[1] for row in conn.execute("PRAGMA table_info(telegram_outbox)")}
+    for name, sql_type in (("fallback_after", "REAL NOT NULL DEFAULT 0"),
+                           ("email_fallback_sent", "INTEGER NOT NULL DEFAULT 0"),
+                           ("email_next_attempt", "REAL NOT NULL DEFAULT 0")):
+        if name not in outbox_columns:
+            conn.execute(f"ALTER TABLE telegram_outbox ADD COLUMN {name} {sql_type}")
     site_columns = {row[1] for row in conn.execute("PRAGMA table_info(sites)")}
     if "sort_order" not in site_columns:
         conn.execute("ALTER TABLE sites ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0")
@@ -198,8 +204,8 @@ def telegram_send(text, buttons=None):
     try:
         conn = sqlite3.connect(DB_PATH, timeout=15)
         conn.execute(
-            "INSERT INTO telegram_outbox(payload,attempts,next_attempt,created_at,last_error) VALUES(?,0,?,?,?)",
-            (json.dumps(payload, ensure_ascii=False), time.time() + 15, now(), last_error),
+            "INSERT INTO telegram_outbox(payload,attempts,next_attempt,created_at,last_error,fallback_after) VALUES(?,0,?,?,?,?)",
+            (json.dumps(payload, ensure_ascii=False), time.time() + 15, now(), last_error, time.time() + 900),
         )
         conn.commit()
         conn.close()
@@ -217,10 +223,11 @@ def telegram_outbox_tick():
     conn = sqlite3.connect(DB_PATH, timeout=15)
     try:
         rows = conn.execute(
-            "SELECT id,payload,attempts FROM telegram_outbox WHERE next_attempt<=? ORDER BY id LIMIT 10",
+            "SELECT id,payload,attempts,last_error,fallback_after,email_fallback_sent,email_next_attempt "
+            "FROM telegram_outbox WHERE next_attempt<=? ORDER BY id LIMIT 10",
             (time.time(),),
         ).fetchall()
-        for row_id, raw_payload, attempts in rows:
+        for row_id, raw_payload, attempts, previous_error, fallback_after, email_sent, email_next_attempt in rows:
             try:
                 payload = json.loads(raw_payload)
                 response = requests.post(
@@ -234,12 +241,61 @@ def telegram_outbox_tick():
                 conn.execute("DELETE FROM telegram_outbox WHERE id=?", (row_id,))
                 app.logger.info("Queued Telegram message %s delivered after %s retries", row_id, attempts)
             except (requests.RequestException, ValueError, RuntimeError) as exc:
-                next_attempt = time.time() + min(900, 15 * (2 ** min(attempts, 6)))
+                current_time = time.time()
+                next_attempt = current_time + min(900, 15 * (2 ** min(attempts, 6)))
                 conn.execute(
                     "UPDATE telegram_outbox SET attempts=?,next_attempt=?,last_error=? WHERE id=?",
                     (attempts + 1, next_attempt, str(exc)[:1000], row_id),
                 )
                 app.logger.warning("Telegram queued message %s retry %s failed: %s", row_id, attempts + 1, exc)
+
+                # Nach 15 Minuten ohne Telegram-Zustellung einmalig eine E-Mail-Kopie senden.
+                if not email_sent and current_time >= fallback_after and current_time >= email_next_attempt:
+                    try:
+                        message_text = str(payload.get("text") or "(Telegram-Nachricht ohne Textinhalt)")
+                    except (ValueError, TypeError, UnboundLocalError):
+                        message_text = "(Telegram-Nachricht konnte nicht aus der Outbox gelesen werden)"
+                    email_body = (
+                        "NOTFALLINFORMATION – Telegram-Nachricht nicht zugestellt\n\n"
+                        "Der Network Monitor konnte die folgende Warnung innerhalb von 15 Minuten "
+                        "nicht über Telegram versenden. Deshalb wird diese Kopie per E-Mail zugestellt.\n\n"
+                        "Ursprüngliche Warnung:\n"
+                        "----------------------------------------\n"
+                        f"{message_text}\n"
+                        "----------------------------------------\n\n"
+                        f"Letzter Telegram-Fehler: {str(exc)[:1000]}\n"
+                    )
+                    try:
+                        with app.app_context():
+                            recipients = email_recipients_from_text(setting("email_central_recipient"))
+                            email_ok, email_detail = send_email(
+                                "NOTFALL – Network Monitor: Telegram-Versand fehlgeschlagen",
+                                email_body, recipients
+                            )
+                        if email_ok:
+                            conn.execute(
+                                "UPDATE telegram_outbox SET email_fallback_sent=1 WHERE id=?",
+                                (row_id,),
+                            )
+                            app.logger.error("Emergency email fallback sent for Telegram outbox message %s", row_id)
+                        else:
+                            conn.execute(
+                                "UPDATE telegram_outbox SET email_next_attempt=? WHERE id=?",
+                                (current_time + 300, row_id),
+                            )
+                            app.logger.error(
+                                "Emergency email fallback for Telegram outbox message %s failed: %s",
+                                row_id, email_detail
+                            )
+                    except Exception:
+                        conn.execute(
+                            "UPDATE telegram_outbox SET email_next_attempt=? WHERE id=?",
+                            (current_time + 300, row_id),
+                        )
+                        app.logger.exception(
+                            "Emergency email fallback for Telegram outbox message %s raised an exception",
+                            row_id
+                        )
         conn.commit()
     finally:
         conn.close()
