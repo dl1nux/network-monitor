@@ -1627,11 +1627,18 @@ def check_run_now(check_id):
 @app.route("/checks/<int:check_id>/toggle", methods=["POST"])
 @logged_in
 def check_toggle(check_id):
+    is_ajax = request.headers.get("X-Requested-With") == "XMLHttpRequest"
     if setting("maintenance_mode", "0") == "1":
-        flash("Im Wartungsmodus können einzelne Prüfungen nicht umgeschaltet werden.", "error")
+        message = "Im Wartungsmodus können einzelne Prüfungen nicht umgeschaltet werden."
+        if is_ajax:
+            return jsonify(ok=False, message=message), 409
+        flash(message, "error")
         return redirect(url_for("index"))
     db().execute("UPDATE checks SET enabled=1-enabled WHERE id=?", (check_id,))
     db().commit()
+    row = db().execute("SELECT enabled FROM checks WHERE id=?", (check_id,)).fetchone()
+    if is_ajax:
+        return jsonify(ok=True, enabled=bool(row["enabled"]))
     return redirect(url_for("index"))
 
 
