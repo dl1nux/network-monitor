@@ -228,6 +228,7 @@ def telegram_outbox_tick():
             (time.time(),),
         ).fetchall()
         for row_id, raw_payload, attempts, previous_error, fallback_after, email_sent, email_next_attempt in rows:
+            payload = {}
             try:
                 payload = json.loads(raw_payload)
                 response = requests.post(
