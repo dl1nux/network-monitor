@@ -84,6 +84,7 @@ def init_db():
     PRAGMA foreign_keys=ON;
     CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS telegram_outbox(id INTEGER PRIMARY KEY, payload TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_attempt REAL NOT NULL, created_at TEXT NOT NULL, last_error TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS sites(id INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY, site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE, name TEXT NOT NULL, address TEXT NOT NULL, device_type TEXT NOT NULL DEFAULT 'other', notes TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS checks(id INTEGER PRIMARY KEY, device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE, name TEXT NOT NULL, check_type TEXT NOT NULL CHECK(check_type IN ('ping','systemd','snmp','mikrotik_rssi')), target TEXT NOT NULL, ssh_host TEXT DEFAULT '', ssh_user TEXT DEFAULT '', ssh_port INTEGER DEFAULT 22, interval_seconds INTEGER NOT NULL DEFAULT 300, failure_threshold INTEGER NOT NULL DEFAULT 3, enabled INTEGER NOT NULL DEFAULT 1, last_status TEXT DEFAULT 'unknown', last_message TEXT DEFAULT '', last_checked TEXT DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, incident_since TEXT DEFAULT '', alert_message_id INTEGER DEFAULT NULL, ping_avg_ms REAL, ping_max_ms REAL, ping_count INTEGER, snmp_username TEXT DEFAULT '', snmp_auth_encrypted TEXT DEFAULT '', snmp_priv_encrypted TEXT DEFAULT '', snmp_unit TEXT DEFAULT '', snmp_min_value REAL, snmp_threshold_operator TEXT DEFAULT '', snmp_threshold_value REAL);
@@ -162,19 +163,86 @@ def logged_in(fn):
 
 
 def telegram_send(text, buttons=None):
-    token, chat = setting_from_worker("telegram_token"), setting_from_worker("telegram_chat_id")
+    """Sendet Telegram-Nachrichten mit kurzen Sofort-Wiederholungen und dauerhaftem Outbox-Fallback."""
+    token = setting_from_worker("telegram_token")
+    chat = setting_from_worker("telegram_chat_id")
     if not token or not chat:
+        app.logger.warning("Telegram send skipped: Bot-Token oder Chat-ID fehlt")
         return None
+
     payload = {"chat_id": chat, "text": text, "disable_web_page_preview": True}
     if buttons:
         payload["reply_markup"] = {"inline_keyboard": buttons}
+
+    last_error = "Unbekannter Telegram-Fehler"
+    for attempt in range(3):
+        try:
+            response = requests.post(
+                f"https://api.telegram.org/bot{token}/sendMessage",
+                json=payload, timeout=10
+            )
+            response.raise_for_status()
+            result = response.json()
+            if not result.get("ok"):
+                raise RuntimeError(result.get("description", "Telegram API meldet keinen Erfolg"))
+            return result.get("result", {}).get("message_id")
+        except (requests.RequestException, ValueError, RuntimeError) as exc:
+            last_error = str(exc)
+            app.logger.warning(
+                "Telegram send attempt %s/3 failed: %s", attempt + 1, last_error
+            )
+            if attempt < 2:
+                time.sleep(1 + attempt)
+
+    # Fehler bleibt dauerhaft gespeichert und wird vom Outbox-Job erneut versucht.
     try:
-        response = requests.post(f"https://api.telegram.org/bot{token}/sendMessage", json=payload, timeout=10)
-        response.raise_for_status()
-        return response.json().get("result", {}).get("message_id")
-    except requests.RequestException:
-        app.logger.exception("Telegram send failed")
-        return None
+        conn = sqlite3.connect(DB_PATH, timeout=15)
+        conn.execute(
+            "INSERT INTO telegram_outbox(payload,attempts,next_attempt,created_at,last_error) VALUES(?,0,?,?,?)",
+            (json.dumps(payload, ensure_ascii=False), time.time() + 15, now(), last_error),
+        )
+        conn.commit()
+        conn.close()
+        app.logger.error("Telegram message queued for retry after send failure")
+    except Exception:
+        app.logger.exception("Could not persist failed Telegram message")
+    return None
+
+
+def telegram_outbox_tick():
+    """Versendet wartende Telegram-Nachrichten erneut; begrenzt die Retry-Frequenz."""
+    token = setting_from_worker("telegram_token")
+    if not token:
+        return
+    conn = sqlite3.connect(DB_PATH, timeout=15)
+    try:
+        rows = conn.execute(
+            "SELECT id,payload,attempts FROM telegram_outbox WHERE next_attempt<=? ORDER BY id LIMIT 10",
+            (time.time(),),
+        ).fetchall()
+        for row_id, raw_payload, attempts in rows:
+            try:
+                payload = json.loads(raw_payload)
+                response = requests.post(
+                    f"https://api.telegram.org/bot{token}/sendMessage",
+                    json=payload, timeout=10
+                )
+                response.raise_for_status()
+                result = response.json()
+                if not result.get("ok"):
+                    raise RuntimeError(result.get("description", "Telegram API meldet keinen Erfolg"))
+                conn.execute("DELETE FROM telegram_outbox WHERE id=?", (row_id,))
+                app.logger.info("Queued Telegram message %s delivered after %s retries", row_id, attempts)
+            except (requests.RequestException, ValueError, RuntimeError) as exc:
+                next_attempt = time.time() + min(900, 15 * (2 ** min(attempts, 6)))
+                conn.execute(
+                    "UPDATE telegram_outbox SET attempts=?,next_attempt=?,last_error=? WHERE id=?",
+                    (attempts + 1, next_attempt, str(exc)[:1000], row_id),
+                )
+                app.logger.warning("Telegram queued message %s retry %s failed: %s", row_id, attempts + 1, exc)
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def snmp_fernet():
@@ -1881,7 +1949,8 @@ def require_setup():
 def start_background():
     if not scheduler.running:
         scheduler.add_job(monitor_tick, "interval", seconds=POLL_SECONDS, id="monitor", max_instances=1, coalesce=True)
-        scheduler.add_job(telegram_poll, "interval", seconds=3, id="telegram", max_instances=1, coalesce=True)
+        scheduler.add_job(telegram_poll, "interval", seconds=10, id="telegram", max_instances=1, coalesce=True)
+        scheduler.add_job(telegram_outbox_tick, "interval", seconds=10, id="telegram_outbox", max_instances=1, coalesce=True)
         scheduler.start()
 
 
