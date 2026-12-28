@@ -45,6 +45,26 @@
  function setReorderMode(active){document.body.classList.toggle("reorder-mode",active);reorderToggle.setAttribute("aria-pressed",String(active));reorderToggle.textContent=active?"Bearbeitungsmodus beenden":"Reihenfolge bearbeiten";}
  setReorderMode(new URLSearchParams(window.location.search).get("reorder_mode")==="1");
  document.getElementById("dashboard-sites").addEventListener("submit",async event=>{
+  const toggleForm=event.target.closest("form.check-toggle");
+  if(!toggleForm) return;
+  event.preventDefault();
+  const button=toggleForm.querySelector("button");
+  if(button.disabled) return;
+  const scrollX=window.scrollX, scrollY=window.scrollY;
+  button.disabled=true;
+  try{
+   const response=await fetch(toggleForm.action,{method:"POST",body:new FormData(toggleForm),headers:{"X-Requested-With":"XMLHttpRequest"}});
+   const data=await response.json();
+   if(!response.ok||!data.ok) throw new Error(data.message||"Der Prüfstatus konnte nicht geändert werden.");
+   button.textContent=data.enabled?"Deaktivieren":"Aktivieren";
+   button.focus({preventScroll:true});
+   window.scrollTo({top:scrollY,left:scrollX,behavior:"instant"});
+  }catch(error){
+   alert(error.message||"Der Prüfstatus konnte nicht geändert werden.");
+   button.focus({preventScroll:true});
+  }finally{button.disabled=false;}
+ });
+ document.getElementById("dashboard-sites").addEventListener("submit",async event=>{
   const form=event.target.closest(".reorder-controls form");
   if(!form) return;
   event.preventDefault();
